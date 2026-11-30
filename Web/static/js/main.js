@@ -17,15 +17,16 @@ import { mod } from "./pages/mod.js";
 import { calls } from "./pages/calls.js";
 import { call } from "./pages/call.js";
 import { login } from "./pages/login.js";
+import { compare } from "./pages/compare.js";
 
-const views = { home, series, read, translate, create, library, me, settings, user, teams, team, mod, calls, call, login };
+const views = { home, series, read, translate, create, library, me, settings, user, teams, team, mod, calls, call, login, compare };
 
 async function route() {
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const parts = path.split("/").filter(Boolean);
   const name = parts[0] || "home";
   const params = new URLSearchParams(qs || "");
-  const tabOf = { settings: "me", mod: "me", team: "me", teams: "home", user: "", translate: "me", calls: "home", call: "home" };
+  const tabOf = { settings: "me", mod: "me", team: "me", teams: "home", user: "", translate: "me", calls: "home", call: "home", compare: "home" };
   const tab = tabOf[name] ?? name;
   document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
   try {

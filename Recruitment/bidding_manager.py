@@ -4,6 +4,7 @@ from Data.DataStorage import DataStorage
 from Data.storage_errors import ConstraintError
 from Moderation.activity_log import ActivityLog
 from Recruitment.claim_manager import ClaimManager
+from Recruitment.comparison_manager import ComparisonManager
 from Teams.team_manager import TeamManager
 from Translation.pipeline_manager import PipelineManager
 from Translation.stages import REQUIRED_STAGES, STAGES
@@ -16,12 +17,13 @@ class BiddingManager:
     MODES = ("team", "individuals", "either")
 
     def __init__(self, storage: DataStorage, log: ActivityLog, claims: ClaimManager,
-                 pipeline: PipelineManager, teams: TeamManager) -> None:
+                 pipeline: PipelineManager, teams: TeamManager, comparisons: ComparisonManager) -> None:
         self.__db = storage
         self.__log = log
         self.__claims = claims
         self.__pipeline = pipeline
         self.__teams = teams
+        self.__comparisons = comparisons
 
     def __load_call(self, cid: int) -> dict | None:
         return self.__db.query_one("SELECT c.*, s.title AS series_title, s.creator_id, s.original_lang, s.cover_url "
@@ -99,6 +101,11 @@ class BiddingManager:
             b["track_record"] = db.query_scalar(
                 "SELECT COUNT(*) FROM translations WHERE status = 'approved' AND is_sample = 0 AND "
                 + ("team_id = ?" if b["team_id"] else "translator_id = ?"), (b["team_id"] or b["bidder_id"],))
+        if c["can_decide"] or is_mod(actor):   # readers' blind preference, only for whoever decides
+            prefs = self.__comparisons.scores(cid)
+            for b in bids:
+                b["preference"] = prefs.get(b["id"])
+        c["compare_blocked_reason"] = self.__comparisons.why_not_eligible(actor, c)
         c["bids"] = bids if (c["can_decide"] or is_mod(actor)) else \
             [b for b in bids if actor and b["bidder_id"] == actor.id]
         c["bid_count"] = len(bids)
@@ -169,16 +176,17 @@ class BiddingManager:
         sample_id = data.get("sample_translation_id")
         self.__check_sample(actor, c, team_id, sample_id)
         fields = (team_id, ",".join(roles), (data.get("message") or "")[:1000], (data.get("rate") or "")[:80],
-                  sample_id, (data.get("sample_note") or "")[:500])
+                  sample_id, (data.get("sample_note") or "")[:500], int(bool(data.get("allow_decoys"))))
         existing = self.__db.query_scalar("SELECT id FROM bids WHERE call_id = ? AND bidder_id = ? "
                                           "AND status = 'pending'", (cid, actor.id))
         if existing:
             self.__db.execute("UPDATE bids SET team_id = ?, roles = ?, message = ?, rate = ?, "
-                              "sample_translation_id = ?, sample_note = ? WHERE id = ?", (*fields, existing))
+                              "sample_translation_id = ?, sample_note = ?, allow_decoys = ? WHERE id = ?",
+                              (*fields, existing))
             bid = existing
         else:
             bid = self.__db.execute("INSERT INTO bids (team_id, roles, message, rate, sample_translation_id, "
-                                    "sample_note, call_id, bidder_id) VALUES (?,?,?,?,?,?,?,?)",
+                                    "sample_note, allow_decoys, call_id, bidder_id) VALUES (?,?,?,?,?,?,?,?,?)",
                                     (*fields, cid, actor.id))
         self.__log.record("BID_SUBMITTED", f"call {cid} bid {bid} roles={','.join(roles)}", actor=actor,
                           team_id=team_id)

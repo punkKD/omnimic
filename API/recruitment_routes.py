@@ -74,3 +74,15 @@ def report_claim(clid):
 @login_required
 def set_schedule(clid):
     return jsonify(services().claims.set_schedule(current_actor(), clid, body().get("every_days")))
+
+
+# blind comparisons: the next pair for this reader, and their answer
+@bp.get("/calls/<int:cid>/compare")
+def next_comparison(cid):
+    return jsonify(services().comparisons.next_prompt(current_actor(), cid))
+
+
+@bp.post("/compare/<int:pid>")
+@login_required
+def answer_comparison(pid):
+    return jsonify(services().comparisons.answer(current_actor(), pid, body().get("choice")))

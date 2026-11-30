@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS users (
                    CHECK (account_status IN ('active','deactivated','suspended','banned')),
     is_private     INTEGER NOT NULL DEFAULT 0,
     preferred_lang TEXT    REFERENCES languages(code),   -- reader opens comics in this
+    vote_weight    REAL    NOT NULL DEFAULT 1.0,         -- drops when a voter picks an obviously fake sample
+    coins          INTEGER NOT NULL DEFAULT 0,           -- earned by voting (see coin_ledger)
     timezone       TEXT    NOT NULL DEFAULT 'Asia/Singapore',
     last_active    TEXT,
     created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
@@ -175,6 +177,7 @@ CREATE TABLE IF NOT EXISTS bids (
     rate                  TEXT    DEFAULT '',              -- free text, e.g. 'SGD 25 / episode'
     sample_translation_id INTEGER REFERENCES translations(id),
     sample_note           TEXT    DEFAULT '',              -- what the sample is / why it was chosen
+    allow_decoys          INTEGER NOT NULL DEFAULT 0,      -- consent to make obviously-bad copies of the sample
     status                TEXT    NOT NULL DEFAULT 'pending'
                           CHECK (status IN ('pending','won','lost','withdrawn')),
     created_at            TEXT    NOT NULL DEFAULT (datetime('now'))
@@ -205,6 +208,34 @@ CREATE TABLE IF NOT EXISTS claim_members (
     stage    TEXT    NOT NULL DEFAULT 'all'
              CHECK (stage IN ('all','clean','translate','typeset','proofread','qc')),
     PRIMARY KEY (claim_id, user_id, stage)
+);
+
+-- Blind reader comparisons between bid samples. Each prompt shows a voter two samples labelled
+-- A and B. Some prompts are decoys: one real sample next to a deliberately ruined copy of itself
+-- (only for bids that consented). Picking the ruined copy earns no coin and lowers vote_weight.
+-- Votes from the bidder's own crew are kept (self_vote = 1) but left out of the ranking.
+CREATE TABLE IF NOT EXISTS comparison_prompts (
+    id           INTEGER PRIMARY KEY,
+    call_id      INTEGER NOT NULL REFERENCES recruitment_calls(id) ON DELETE CASCADE,
+    voter_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    left_bid_id  INTEGER NOT NULL REFERENCES bids(id) ON DELETE CASCADE,
+    right_bid_id INTEGER NOT NULL REFERENCES bids(id) ON DELETE CASCADE,
+    decoy_side   TEXT    CHECK (decoy_side IN ('left','right')),   -- NULL = a real comparison
+    choice       TEXT    CHECK (choice IN ('left','right')),       -- NULL = not answered yet
+    weight       REAL,                                             -- voter's weight when they answered
+    self_vote    INTEGER NOT NULL DEFAULT 0,
+    coin_awarded INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+    answered_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_prompts_call ON comparison_prompts(call_id, voter_id);
+
+CREATE TABLE IF NOT EXISTS coin_ledger (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount     INTEGER NOT NULL,
+    reason     TEXT    NOT NULL,
+    created_at TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
 -- Anyone can raise a concern about a claim; moderators act on it.

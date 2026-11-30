@@ -9,6 +9,8 @@ Demo logins (password for all: omnimics)
   demo   - reader whose preferred language is Chinese
   admin  - site admin (moderation panel)
   yuki   - freelance Japanese translator with a pending bid on the open Japanese call
+  hana, ren - Japanese readers who can do blind comparisons of the bids (and earn coins)
+  sora, kenji - Japanese readers who already voted (so the creator sees some results)
 """
 import os
 import random
@@ -110,9 +112,13 @@ def seed_database(settings: Settings | None = None, verbose: bool = True) -> Non
     ids = {}
     for u, name, role, lang in [("aria", "Aria Stone", "reader", None), ("kai", "Kai", "reader", None),
                                 ("mei", "Mei Lin", "reader", None), ("demo", "Demo Reader", "reader", "zh"),
-                                ("admin", "Omnimics Admin", "admin", None), ("yuki", "Yuki Tanaka", "reader", "ja")]:
+                                ("admin", "Omnimics Admin", "admin", None), ("yuki", "Yuki Tanaka", "reader", "ja"),
+                                ("hana", "Hana", "reader", "ja"), ("ren", "Ren", "reader", "ja"),
+                                ("sora", "Sora", "reader", "ja"), ("kenji", "Kenji", "reader", "ja")]:
         ids[u] = c.execute("INSERT INTO users (username, email, password_hash, display_name, site_role, preferred_lang, "
                            "last_active) VALUES (?,?,?,?,?,?, datetime('now'))", (u, f"{u}@example.com", pw, name, role, lang)).lastrowid
+    # older accounts, so the demo voters can vote (accounts must be 7+ days old)
+    c.execute("UPDATE users SET created_at = datetime('now', '-60 days')")
     team = c.execute("INSERT INTO teams (name, description, owner_id) VALUES (?,?,?)",
                      ("Lavender Scans", "We translate cosy fantasy into Chinese and Korean.", ids["kai"])).lastrowid
     c.executemany("INSERT INTO team_members (team_id, user_id, role) VALUES (?,?,?)",
@@ -209,14 +215,19 @@ def seed_database(settings: Settings | None = None, verbose: bool = True) -> Non
     ja_sample = c.execute("SELECT id FROM translations WHERE lang = 'ja' AND is_sample = 1").fetchone()[0]
     zh_ep1 = c.execute("SELECT id FROM translations WHERE lang = 'zh' AND claim_id = ? ORDER BY id LIMIT 1",
                        (zh_claim,)).fetchone()[0]
-    c.execute("INSERT INTO bids (call_id, bidder_id, roles, message, rate, sample_translation_id, sample_note) "
-              "VALUES (?,?,?,?,?,?,?)", (call, ids["yuki"], "translate,typeset,proofread,qc",
+    c.execute("INSERT INTO bids (call_id, bidder_id, roles, message, rate, sample_translation_id, sample_note, allow_decoys) "
+              "VALUES (?,?,?,?,?,?,?,1)", (call, ids["yuki"], "translate,typeset,proofread,qc",
                                          "Native Japanese speaker, 3 years of fan translation.", "SGD 20 / episode",
                                          ja_sample, "Episode 1, as requested."))
-    c.execute("INSERT INTO bids (call_id, bidder_id, team_id, roles, message, rate, sample_translation_id, sample_note) "
-              "VALUES (?,?,?,?,?,?,?,?)", (call, ids["kai"], team, ",".join(STAGES),
+    c.execute("INSERT INTO bids (call_id, bidder_id, team_id, roles, message, rate, sample_translation_id, sample_note, allow_decoys) "
+              "VALUES (?,?,?,?,?,?,?,?,1)", (call, ids["kai"], team, ",".join(STAGES),
                                            "We already do your Chinese edition.", "SGD 45 / episode",
                                            zh_ep1, "Our approved Chinese ep 1 (we're adding a JP member)."))
+
+    # Blind comparisons already answered by two other Japanese readers: 2 to 0 for yuki's sample (bid 1).
+    for voter, choice in [("sora", "left"), ("kenji", "left")]:
+        c.execute("INSERT INTO comparison_prompts (call_id, voter_id, left_bid_id, right_bid_id, choice, weight, answered_at) "
+                  "VALUES (?,?,1,2,?,1.0, datetime('now'))", (call, ids[voter], choice))
 
     # Glossary: the agreed Chinese name for Aria, and a misspelling to catch.
     c.execute("INSERT INTO glossary_terms (series_id, lang, source_term, translation, wrong_variants, created_by) "
@@ -232,7 +243,7 @@ def seed_database(settings: Settings | None = None, verbose: bool = True) -> Non
     conn.commit()
     conn.close()
     if verbose:
-        print(f"Seeded {settings.db_path}. Logins: aria / kai / mei / demo / admin / yuki, password: omnimics")
+        print(f"Seeded {settings.db_path}. Logins: aria / kai / mei / demo / admin / yuki / hana / ren (+ sora, kenji), password: omnimics")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ export async function me() {
   const u = m.user;
   const tr = (t, extra = "") => `<li><a class="item" href="#/translate/${t.id}">${esc(t.series_title)} #${t.number} → ${esc(langName(t.lang))}${extra}</a><span class="row">${["draft", "rejected"].includes(t.status) ? `<span class="badge">${STAGE_INFO[t.stage].label}</span>` : ""}<span class="badge ${t.status}">${t.status}</span></span></li>`;
   render(`
-    <div class="row spread"><div><h1>${esc(u.display_name)}</h1><div class="muted">@${esc(u.username)}${u.site_role !== "reader" ? ` · <span class="badge">${u.site_role}</span>` : ""}</div></div>
+    <div class="row spread"><div><h1>${esc(u.display_name)}</h1><div class="muted">@${esc(u.username)} · ${u.coins} coin${u.coins === 1 ? "" : "s"}${u.site_role !== "reader" ? ` · <span class="badge">${u.site_role}</span>` : ""}</div></div>
       <div class="row"><a class="btn ghost small" href="#/settings">Settings</a>${u.site_role !== "reader" ? `<a class="btn ghost small" href="#/mod">Moderation</a>` : ""}</div></div>
 
     <h2 style="margin-top:20px">Your turn</h2>

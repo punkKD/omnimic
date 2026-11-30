@@ -43,6 +43,7 @@ Demo logins (password `omnimics`, or log in with `<name>@example.com`):
 | `demo` | Reader whose preferred language is Chinese, so episodes open in Chinese |
 | `admin` | Moderation panel: suspend/ban users, change roles, remove series, translation claims, activity log |
 | `yuki` | Freelance Japanese translator with a pending bid on Lavender Hollow → Japanese |
+| `hana`, `ren` | Japanese readers: open the Japanese call → Compare to vote blind and earn coins |
 
 **After changing `Data/schema.sql`, rerun `python main.py --seed`.** It deletes and rebuilds `omnimics.db`. There are no migrations yet.
 
@@ -74,6 +75,8 @@ Recruitment/
   claim_manager.py           who holds each language, trials, probation, concerns
   bidding_manager.py         recruitment calls, samples, bids, awarding
   rating_manager.py          end-of-chapter ratings and the Bayesian score
+  comparison_manager.py      blind A/B comparisons of bid samples, decoys, voter weight, coins
+  bradley_terry.py           ranking from pairwise votes
 Quality/
   check.py                   TranslationCheck interface + Finding (evidence, message)
   *_check.py                 overflow, untranslated, glossary, art changed, tiny text, page without text
@@ -142,6 +145,7 @@ Creator opens a call (language, teams/individuals) → crews bid with a sample +
 - [x] Moderation (account status, site roles, removed series), activity logs
 - [x] Claims, recruitment calls, bids with samples, trial claims, end-of-chapter ratings (moderators only)
 - [x] Automatic checks with evidence, verdicts and per-check track records; series glossary
+- [x] Blind reader comparisons of bid samples: Bradley–Terry ranking, consented decoys, voter weight, coins, reliability
 - [x] Release progress: crew schedules, next episode's stage, expected date
 - [x] Project reorganised into per-area managers, with tests and Docker
 - [x] Settings: email/phone login, preferred reading language, private profile, password change, deactivate

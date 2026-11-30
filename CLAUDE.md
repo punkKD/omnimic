@@ -6,7 +6,7 @@ A phone-friendly webtoon/comics reader built around community translation. Omnim
 Same pattern as the team's Smart Grocer project: one folder per area, each with a Manager class; `main.py` wires them together.
 - **Backend:** Flask + SQLite. Managers hold all the logic:
   `Accounts/account_manager.py`, `Teams/team_manager.py`, `Comics/series_manager.py`, `Comics/reader_manager.py`,
-  `Translation/pipeline_manager.py`, `Recruitment/{claim,bidding,rating}_manager.py`, `Quality/quality_manager.py`,
+  `Translation/pipeline_manager.py`, `Recruitment/{claim,bidding,comparison,rating}_manager.py`, `Quality/quality_manager.py`,
   `Moderation/moderation_manager.py`.
   `API/*_routes.py` are thin Flask blueprints: parse the request, call one manager method, return JSON.
 - **Storage:** `Data/DataStorage.py` (abstract) and `Data/DBStorage.py` (SQLite). Managers only use `execute / execute_many / query_all / query_one / query_scalar / commit`.
@@ -23,7 +23,7 @@ python main.py                              # http://localhost:5000
 python -m unittest discover -s tests        # run before every commit
 docker compose up --build                   # optional; data on the omnimics-data volume
 ```
-Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner), `mei` (team member, proofread assigned), `demo` (reader, prefers Chinese), `admin`, `yuki` (freelancer with a pending Japanese bid).
+Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner), `mei` (team member, proofread assigned), `demo` (reader, prefers Chinese), `admin`, `yuki` (freelancer with a pending Japanese bid), `hana` / `ren` (Japanese readers who can do blind comparisons), `sora` / `kenji` (already voted).
 
 ## Domain rules (don't break these)
 - Translations are **text boxes over the original pages** (`translation_blocks`, positions in % of the page). Art is never re-uploaded for text. The optional clean stage can upload text-free pages (`translation_pages`).
@@ -34,6 +34,7 @@ Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner),
 - **Trial:** a new claim needs 3 approved episodes to become `active`. The creator can put a claim on probation or release it. Only moderators can revoke it. Anyone can raise a concern (`claim_reports`).
 - **Ratings:** end-of-chapter 1–5 stars + tags. Hidden from the public; moderators see a Bayesian average (needs 20 votes). Votes from the crew are stored with `is_crew = 1` and excluded from the score.
 - **Automatic checks (evidence first):** each check in `Quality/` is a `TranslationCheck` subclass (like Smart Grocer's meal rules) returning `Finding`s with an `evidence` dict and a plain message. Flags persist in `check_flags`, keyed by a fingerprint so a dismissed false alarm doesn't come back. People mark each flag "confirmed" or "false_alarm" (a reason is required for false alarms). QC can't submit while the checks are stale (text edited since the last run) or any error-level flag is open or confirmed. A check with ≥30% false alarms over ≥10 verdicts is demoted to a warning. Overflow is measured in the browser (`components/check_panel.js`), at 720px page width; without measurements its flags are left alone.
+- **Blind comparisons:** readers of the call's language (accounts 7+ days old, not the creator) compare two bid samples labelled A/B, with no names. Some prompts are decoys: a sample next to a ruined copy of itself (`ruin()`), only for bids with `allow_decoys = 1`. Picking the ruined copy earns no coin and halves `vote_weight`; spotting it restores 0.1. Decoys only appear while real pairs remain. Unanswered prompts are re-served (no skipping past decoys). Votes from a bid's own crew are stored with `self_vote = 1`, excluded from the ranking, and shown as "reliability". The ranking is Bradley–Terry (`Recruitment/bradley_terry.py`), weighted by voter weight, with a phantom average sample anchoring the scale. Only the decider and moderators see the results. 1 coin per counted vote, 5 per day.
 - **Release progress:** crews promise a pace (`claims.release_every_days`). Readers see the next episode's stage and the expected date, or "running late".
 - A fan work is a series with `parent_series_id`. It's only allowed if the original has `allow_fan_works = 1`.
 - Series status `removed` is set by moderators only, and hides the series from everyone except its creator and moderators.
@@ -43,7 +44,7 @@ Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner),
 
 ## Conventions
 - Managers never import Flask's `request`. They take an `Actor` (or `None` for a guest) and plain values, and raise `OmnimicsError(message, status)` to refuse. The error handler returns `{"error": message}` and rolls back the request's uncommitted writes. Commit only when an action fully succeeds.
-- Dependencies go one way: `ClaimManager` → `PipelineManager` → `BiddingManager` / `RatingManager` / `QualityManager` → `ModerationManager`. `QualityManager` plugs into the pipeline with `PipelineManager.add_submit_gate`. Wire new managers in `main.build_services` and add them to `API/services.Services`.
+- Dependencies go one way: `ClaimManager` → `PipelineManager` → `ComparisonManager` → `BiddingManager`; `PipelineManager` → `RatingManager` / `QualityManager` → `ModerationManager`. `QualityManager` plugs into the pipeline with `PipelineManager.add_submit_gate`. Wire new managers in `main.build_services` and add them to `API/services.Services`.
 - SQL always uses `?` parameters, never string formatting of values.
 - New behaviour needs a test in `tests/` (`OmnimicsTestCase` gives a fresh demo database and `self.call(method, path, user, json=...)`).
 - New screens: add `Web/static/js/pages/<name>.js` exporting `async function <name>(params, id)`, and register it in `js/main.js`. Call `refresh()` (from `core/ui.js`) to re-render after saving.

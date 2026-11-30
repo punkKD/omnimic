@@ -10,6 +10,7 @@ from Moderation.moderation_manager import ModerationManager
 from Quality.quality_manager import QualityManager
 from Recruitment.bidding_manager import BiddingManager
 from Recruitment.claim_manager import ClaimManager
+from Recruitment.comparison_manager import ComparisonManager
 from Recruitment.rating_manager import RatingManager
 from Teams.team_manager import TeamManager
 from Translation.pipeline_manager import PipelineManager
@@ -26,6 +27,7 @@ class Services:
     claims: ClaimManager
     pipeline: PipelineManager
     bidding: BiddingManager
+    comparisons: ComparisonManager
     ratings: RatingManager
     moderation: ModerationManager
     quality: QualityManager

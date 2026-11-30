@@ -35,12 +35,17 @@ export async function call(params, id) {
           <div><b>${esc(b.rate || "—")}</b><span>asking</span></div>
           <div><b>${b.track_record}</b><span>approved episodes on Omnimics</span></div>
           ${b.checks && b.checks.flagged !== null ? `<div><b>${b.checks.errors || 0}</b><span>check errors on the sample</span></div>` : ""}
+          ${b.preference ? `<div><b>${Math.round(b.preference.chance_vs_average * 100)}%</b><span>readers' blind preference${b.preference.enough_votes ? "" : " (early)"} · ${b.preference.votes} vote${b.preference.votes === 1 ? "" : "s"}</span></div>
+          <div><b>${b.preference.reliability === null ? "—" : Math.round(b.preference.reliability * 100) + "%"}</b><span>reliability${b.preference.self_votes ? ` · ${b.preference.self_votes} vote${b.preference.self_votes === 1 ? "" : "s"} from their own crew, not counted` : ""}</span></div>` : ""}
         </div>
         <div class="muted">${sampleLink(b)}${b.sample_note ? ` — ${esc(b.sample_note)}` : ""}</div>
       </label>`).join("") || `<div class="card muted">No bids yet.</div>`}</div>
     ${open ? `<div class="sticky-actions"><div class="card row spread"><button class="btn ghost danger-text" id="cancelCall">Cancel call</button><button class="btn" id="award">Award selected</button></div></div>` : ""}
     ` : `
     <div class="muted" style="margin-top:6px">${c.bid_count} bid${c.bid_count === 1 ? "" : "s"} so far</div>
+    ${open ? (c.compare_blocked_reason
+      ? `<div class="muted small" style="margin-top:8px">Blind comparison: ${esc(c.compare_blocked_reason)}</div>`
+      : `<a class="card row spread call-row" href="#/compare/${c.id}" style="margin-top:14px"><div><b>Help choose the translators</b><div class="muted small">Compare two samples side by side, no names. Earn a coin for each vote.</div></div><span class="btn small">Compare</span></a>`) : ""}
     ${mineBid ? `<div class="card row spread" style="margin-top:16px"><span>Your bid is in <span class="badge bid-pending">pending</span> — you can update it below.</span><button class="btn ghost small" id="withdraw">Withdraw</button></div>` : ""}
     ${c.bids.filter((b) => b.status !== "pending").map((b) => `<div class="card" style="margin-top:12px">Your bid: <span class="badge bid-${b.status}">${b.status}</span></div>`).join("")}
     ${open ? `
@@ -54,6 +59,8 @@ export async function call(params, id) {
       <select name="sample">${samples.length ? samples.map((x) => `<option value="${x.id}" ${mineBid && mineBid.sample_translation_id === x.id ? "selected" : ""}>${esc(x.label)}</option>`).join("") : `<option value="">No samples yet — make one below</option>`}</select>
       <div class="row" style="margin-top:8px"><select id="sampleEp" style="width:auto">${c.episodes.map((e) => `<option value="${e.id}" ${e.id === c.sample_episode_id ? "selected" : ""}>Episode ${e.number}${e.id === c.sample_episode_id ? " (requested)" : ""}</option>`).join("")}</select><button type="button" class="btn ghost small" id="makeSample">Make a new sample</button></div>
       <label>Why this sample? (optional)</label><input name="sample_note" value="${esc(mineBid?.sample_note || "")}">
+      <div class="check" style="margin-top:12px"><input type="checkbox" name="allow_decoys" ${mineBid?.allow_decoys ? "checked" : ""}>
+        <span>Let Omnimics make deliberately ruined copies of my sample, to check that readers voting in blind comparisons are paying attention. The copies are never shown as your work.</span></div>
       <label>Message to the creator</label><textarea name="message" rows="3">${esc(mineBid?.message || "")}</textarea>
       <label>Your rate (optional)</label><input name="rate" placeholder="e.g. SGD 20 / episode" value="${esc(mineBid?.rate || "")}">
       <div style="margin-top:16px"><button class="btn">${mineBid ? "Update bid" : "Submit bid"}</button></div>
@@ -86,7 +93,7 @@ export async function call(params, id) {
     await api(`/api/calls/${id}/bids`, { method: "POST", body: {
       team_id: f.team ? +f.team.value || null : null,
       roles: [...f.querySelectorAll("[name=roles]:checked")].map((x) => x.value),
-      sample_translation_id: +f.sample.value || null, sample_note: f.sample_note.value, message: f.message.value, rate: f.rate.value } });
+      sample_translation_id: +f.sample.value || null, sample_note: f.sample_note.value, message: f.message.value, rate: f.rate.value, allow_decoys: f.allow_decoys.checked } });
     toast("Bid sent"); refresh();
   });
 }
