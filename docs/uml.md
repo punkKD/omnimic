@@ -1,6 +1,6 @@
 # Omnimics UML
 
-These diagrams match `Data/schema.sql` as of the translation pipeline change (claims and bidding came later). The methods listed are the main actions. Each maps to a manager method (e.g. `Translation.advance()` → `PipelineManager.advance`). `Session` and the planned shop tables are left out.
+Diagrams 1–3 cover the core model (pipeline era). Diagrams 4–6 add the architecture, recruitment (claims, bids, blind comparisons) and the automatic checks. The methods listed are the main actions. Each maps to a manager method (e.g. `Translation.advance()` → `PipelineManager.advance`). `Session` and the planned shop tables are left out.
 
 ## 1. Comics and translation
 
@@ -191,3 +191,224 @@ stateDiagram-v2
 ```
 
 QC can send work back to any earlier stage. The diagram shows two of those transitions to keep it readable. Only the current stage's assignee or a lead (the person who started the translation, or the team owner) can move it forward.
+
+
+## 4. Architecture: managers and plug-in interfaces
+
+Same pattern as Smart Grocer: every manager talks to storage through the `DataStorage` interface, and the automatic checks plug in through `TranslationCheck` (like the meal rules). Arrows show which manager uses which.
+
+```mermaid
+classDiagram
+  direction TB
+  class DataStorage {
+    <<interface>>
+    +execute(sql, params) int
+    +query_all(sql, params) list
+    +query_one(sql, params) dict
+    +commit()
+    +rollback()
+  }
+  class DBStorage
+  DataStorage <|.. DBStorage
+  class AccountManager {
+    +login() / register()
+    +dashboard(actor)
+    +update_settings(actor, data)
+  }
+  class SeriesManager {
+    +create() / update()
+    +create_episode(files)
+  }
+  class ReaderManager {
+    +episode(actor, id, lang)
+  }
+  class TeamManager {
+    +role_of(team, user)
+  }
+  class ClaimManager {
+    +live_claim(series, lang)
+    +progress(claim)
+    +set_status() / set_schedule()
+  }
+  class PipelineManager {
+    +start() / advance() / send_back()
+    +review(approve, note)
+    +add_submit_gate(gate)
+  }
+  class QualityManager {
+    +run(actor, tid, measurements)
+    +verdict(flag, verdict, note)
+    +trust_table()
+  }
+  class ComparisonManager {
+    +next_prompt(actor, call)
+    +answer(actor, prompt, choice)
+    +scores(call)
+  }
+  class BiddingManager {
+    +open_call() / submit_bid()
+    +award(actor, call, bids)
+  }
+  class RatingManager {
+    +rate() / summary()
+  }
+  class ModerationManager {
+    +set_user() / claims_overview()
+  }
+  class TranslationCheck {
+    <<interface>>
+    +code
+    +explanation
+    +run(ctx) list~Finding~
+  }
+  class OverflowCheck
+  class UntranslatedCheck
+  class GlossaryCheck
+  class ArtChangedCheck
+  class TinyTextCheck
+  class PageWithoutTextCheck
+  TranslationCheck <|.. OverflowCheck
+  TranslationCheck <|.. UntranslatedCheck
+  TranslationCheck <|.. GlossaryCheck
+  TranslationCheck <|.. ArtChangedCheck
+  TranslationCheck <|.. TinyTextCheck
+  TranslationCheck <|.. PageWithoutTextCheck
+  QualityManager o-- "6" TranslationCheck
+  PipelineManager --> ClaimManager
+  PipelineManager --> TeamManager
+  QualityManager --> PipelineManager : submit gate
+  RatingManager --> PipelineManager
+  ComparisonManager --> TeamManager
+  BiddingManager --> PipelineManager
+  BiddingManager --> ComparisonManager
+  BiddingManager --> ClaimManager
+  ModerationManager --> ClaimManager
+  ModerationManager --> RatingManager
+  AccountManager ..> DataStorage
+  PipelineManager ..> DataStorage
+```
+
+## 5. Recruitment and quality data
+
+```mermaid
+classDiagram
+  direction TB
+  class Series {
+    +str original_lang
+    +bool accept_translations
+  }
+  class RecruitmentCall {
+    +str lang
+    +Mode mode
+    +CallStatus status
+  }
+  class Bid {
+    +str roles
+    +str rate
+    +bool allow_decoys
+    +BidStatus status
+  }
+  class ComparisonPrompt {
+    +str decoy_side
+    +str choice
+    +float weight
+    +bool self_vote
+    +bool coin_awarded
+  }
+  class Claim {
+    +str lang
+    +ClaimStatus status
+    +int trial_left
+    +int release_every_days
+  }
+  class ClaimMember {
+    +str stage
+  }
+  class Translation {
+    +Stage stage
+    +TrStatus status
+    +bool is_sample
+    +datetime blocks_saved_at
+    +datetime checks_run_at
+  }
+  class CheckFlag {
+    +str check_code
+    +str severity
+    +json evidence
+    +FlagStatus status
+    +str verdict_note
+  }
+  class GlossaryTerm {
+    +str source_term
+    +str translation
+    +str wrong_variants
+  }
+  class TranslationRating {
+    +int stars
+    +str tags
+    +bool is_crew
+  }
+  class User {
+    +float vote_weight
+    +int coins
+  }
+  class CoinLedger {
+    +int amount
+    +str reason
+  }
+  Series "1" *-- "*" RecruitmentCall
+  RecruitmentCall "1" *-- "*" Bid
+  Bid "*" --> "1" Translation : sample
+  Bid "*" --> "1" User : bidder
+  RecruitmentCall "1" *-- "*" ComparisonPrompt
+  ComparisonPrompt "*" --> "2" Bid : A and B
+  ComparisonPrompt "*" --> "1" User : voter
+  RecruitmentCall "0..1" --> "0..1" Claim : awarded as
+  Series "1" *-- "*" Claim
+  Claim "1" *-- "*" ClaimMember
+  ClaimMember "*" --> "1" User
+  Claim "1" --> "*" Translation : crew's work
+  Translation "1" *-- "*" CheckFlag
+  Series "1" *-- "*" GlossaryTerm
+  Translation "1" *-- "*" TranslationRating
+  User "1" *-- "*" CoinLedger
+```
+
+- A decoy prompt points at the same bid on both sides; `decoy_side` says which side shows the ruined copy.
+- `ClaimMember.stage` is `all` for team claims, or the one stage an individual was hired for.
+
+## 6. Claim, bid and check-flag life cycles
+
+```mermaid
+stateDiagram-v2
+  direction TB
+  state "Claim" as ClaimLife {
+    [*] --> Trial : creator awards bid(s)
+    Trial --> Active : 3rd episode approved
+    Active --> Probation : creator or mods
+    Trial --> Probation : creator or mods
+    Probation --> Active : creator lifts it
+    Probation --> Revoked : mods only
+    Active --> Released : creator releases
+    Probation --> Released : creator releases
+    Released --> [*] : language opens again
+    Revoked --> [*]
+  }
+  state "Bid" as BidLife {
+    [*] --> Pending : bid with sample
+    Pending --> Pending : bid again (updates)
+    Pending --> Won : awarded
+    Pending --> Lost : another bid won / call cancelled
+    Pending --> Withdrawn : bidder withdraws
+  }
+  state "Check flag" as FlagLife {
+    [*] --> Open : check finds a problem
+    Open --> Confirmed : real problem
+    Open --> FalseAlarm : false alarm + reason
+    Open --> Fixed : gone on next run
+    Confirmed --> Fixed : gone on next run
+    Fixed --> Open : comes back
+  }
+```
+
+Moderators can also move a claim to any state (e.g. back to trial).

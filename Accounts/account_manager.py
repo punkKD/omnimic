@@ -10,7 +10,7 @@ from Data.storage_errors import ConstraintError
 from Moderation.activity_log import ActivityLog
 
 PROFILE_COLS = ("id, username, email, phone, country_code, display_name, bio, avatar_url, "
-                "site_role, account_status, is_private, preferred_lang, timezone, created_at")
+                "site_role, account_status, is_private, preferred_lang, timezone, created_at, coins")
 
 
 # Sign-up, log-in, sessions, settings and public profiles.

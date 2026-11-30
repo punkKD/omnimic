@@ -23,6 +23,7 @@ from Moderation.moderation_manager import ModerationManager
 from Quality.quality_manager import QualityManager
 from Recruitment.bidding_manager import BiddingManager
 from Recruitment.claim_manager import ClaimManager
+from Recruitment.comparison_manager import ComparisonManager
 from Recruitment.rating_manager import RatingManager
 from Teams.team_manager import TeamManager
 from Translation.pipeline_manager import PipelineManager
@@ -40,6 +41,7 @@ def build_services(settings: Settings) -> Services:
     claims = ClaimManager(storage, log)
     pipeline = PipelineManager(storage, log, uploads, claims, teams)
     ratings = RatingManager(storage, pipeline)
+    comparisons = ComparisonManager(storage, teams)
     return Services(
         storage=storage,
         accounts=AccountManager(storage, log),
@@ -48,7 +50,8 @@ def build_services(settings: Settings) -> Services:
         reader=ReaderManager(storage, log),
         claims=claims,
         pipeline=pipeline,
-        bidding=BiddingManager(storage, log, claims, pipeline, teams),
+        bidding=BiddingManager(storage, log, claims, pipeline, teams, comparisons),
+        comparisons=comparisons,
         ratings=ratings,
         moderation=ModerationManager(storage, log, claims, ratings),
         quality=QualityManager(storage, log, pipeline, settings.upload_dir),

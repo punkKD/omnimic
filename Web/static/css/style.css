@@ -258,3 +258,10 @@ img.evidence-img { width: 100%; display: block; border-radius: 10px; }
 .account-menu .menu a:hover, .account-menu .menu button:hover { background: rgba(168, 138, 224, .12); color: var(--lav-300); }
 .account-menu .menu #menuLogout { color: var(--bad); border-top: 1px solid var(--stone-600); border-radius: 0 0 10px 10px; margin-top: 4px; }
 [hidden] { display: none !important; }
+
+/* ---------- blind comparisons ---------- */
+.compare-grid { display: grid; gap: 18px; }
+@media (min-width: 760px) { .compare-grid { grid-template-columns: 1fr 1fr; } }
+.compare-side { position: relative; border-radius: 16px; overflow: hidden; border: 1px solid var(--stone-600); }
+.compare-label { position: absolute; top: 10px; left: 10px; z-index: 5; width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--lav-400); color: var(--stone-900); font: 700 1rem var(--sans); box-shadow: var(--shadow); }
