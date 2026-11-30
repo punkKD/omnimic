@@ -12,6 +12,9 @@ const STAGE_INFO = {
   qc: { label: "Quality check", tip: "Final look as a reader would see it. Pass it, or send it back to an earlier stage." },
 };
 
+const RATING_TAGS = { confusing: "Confusing", typos: "Typos", unnatural: "Unnatural", hard_to_read: "Hard to read", missing_text: "Missing text" };
+const MODE_LABEL = { team: "Teams only", individuals: "Individuals only", either: "Teams or individuals" };
+
 // ---------- helpers ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const langName = (code) => (state.langs.find((l) => l.code === code) || { name: code }).name;
@@ -96,6 +99,7 @@ const views = {
         <a class="chip ${kind === "fan" ? "on" : ""}" href="${link("fan", genre)}">Fan works</a>
         <a class="chip ${kind === "all" ? "on" : ""}" href="${link("all", genre)}">All</a>
         <a class="chip" href="#/teams">Translation teams</a>
+        <a class="chip" href="#/calls">Translators wanted</a>
       </div>
       <div class="chips">
         <a class="chip ${!genre ? "on" : ""}" href="${link(kind, "")}">Any genre</a>
@@ -146,6 +150,9 @@ const views = {
       ${s.can_moderate ? `<div class="card row spread" style="margin-top:14px"><span class="muted">Moderator</span>
         <button class="btn ${s.status === "removed" ? "" : "danger"} small" id="modSeries">${s.status === "removed" ? "Restore series" : "Remove series"}</button></div>` : ""}
 
+      <h2 style="margin-top:28px">Translations</h2>
+      <div class="card" id="translations"><div class="muted">Loading…</div></div>
+
       <h2 style="margin-top:28px">Episodes</h2>
       <div class="card">
         ${s.episodes.length ? `<ul class="list">${s.episodes.map((e) => `
@@ -176,6 +183,7 @@ const views = {
       await api(`/api/mod/series/${id}`, { method: "POST", body: { remove: s.status !== "removed" } });
       toast(s.status === "removed" ? "Restored" : "Removed"); route();
     });
+    await renderTranslations(id, s);
   },
 
   async read(params, id) {
@@ -203,15 +211,14 @@ const views = {
         <button class="btn ghost" id="like">${e.liked ? "♥" : "♡"} ${e.likes}</button>
         ${e.next_id ? `<a class="btn" href="#/read/${e.next_id}${langQ}">Next →</a>` : "<span></span>"}
       </div>
-      ${e.accept_translations ? `
-      <div class="card stack">
-        <div><h3>Speak another language?</h3><div class="muted">Start a translation — solo or with your team. It goes clean → translate → typeset → proofread → QC, then the creator approves it.</div></div>
-        <div class="row">
-          <select id="tlang" style="width:auto">${state.langs.filter((l) => l.code !== e.original_lang).map((l) => `<option value="${l.code}">${esc(l.name)}</option>`).join("")}</select>
-          ${e.my_teams.length ? `<select id="tteam" style="width:auto"><option value="">Solo</option>${e.my_teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select>` : ""}
-          <button class="btn" id="translate">Translate</button>
-        </div>
+      ${e.translation_id ? `
+      <div class="card stack" id="rateCard">
+        <div><h3>How was the ${esc(langName(e.lang))} translation?</h3><div class="muted">Only moderators see ratings. They help keep translations good.</div></div>
+        <div class="stars" id="stars">${[1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" class="${e.my_rating && e.my_rating.stars >= n ? "on" : ""}" aria-label="${n} star${n > 1 ? "s" : ""}">★</button>`).join("")}</div>
+        <div class="chips">${Object.entries(RATING_TAGS).map(([k, v]) => `<button class="chip ${e.my_rating && (e.my_rating.tags || "").split(",").includes(k) ? "on" : ""}" data-tag="${k}">${v}</button>`).join("")}</div>
+        <div><button class="btn small" id="rate">${e.my_rating ? "Update rating" : "Send rating"}</button></div>
       </div>` : ""}
+      <div id="helpCard"></div>
       <h2 style="margin-top:26px">Comments</h2>
       <form id="cform" class="row"><input name="body" placeholder="Say something nice…" style="flex:1"><button class="btn">Post</button></form>
       <div id="comments"></div>`);
@@ -223,11 +230,34 @@ const views = {
       e.likes += r.liked ? 1 : -1;
       ev.target.textContent = `${r.liked ? "♥" : "♡"} ${e.likes}`;
     });
-    on("translate", async () => {
+    // End-of-chapter rating
+    let stars = e.my_rating ? e.my_rating.stars : 0;
+    document.querySelectorAll("[data-star]").forEach((b) => (b.onclick = () => {
+      stars = +b.dataset.star;
+      document.querySelectorAll("[data-star]").forEach((x) => x.classList.toggle("on", +x.dataset.star <= stars));
+    }));
+    document.querySelectorAll("[data-tag]").forEach((b) => (b.onclick = () => b.classList.toggle("on")));
+    on("rate", async () => {
       if (needLogin()) return;
-      const t = await api(`/api/episodes/${id}/translations`, { method: "POST", body: { lang: $("tlang").value, team_id: $("tteam") ? +$("tteam").value || null : null } });
-      location.hash = `#/translate/${t.id}`;
+      if (!stars) return toast("Tap a star first", true);
+      const tags = [...document.querySelectorAll("[data-tag].on")].map((b) => b.dataset.tag);
+      await api(`/api/translations/${e.translation_id}/rate`, { method: "POST", body: { stars, tags } });
+      toast("Thanks, rating sent");
     });
+    // Crew shortcuts and open calls for this series
+    if (e.accept_translations) {
+      const tr = await api(`/api/series/${e.series_id}/translations`);
+      const mine = tr.languages.filter((l) => l.claim && l.claim.is_member);
+      const calls = tr.languages.filter((l) => l.call);
+      if (mine.length || calls.length) $("helpCard").innerHTML = `<div class="card stack">
+        ${mine.length ? `<div><h3>Your crew</h3><div class="row">${mine.map((l) => `<button class="btn small" data-work="${l.lang}">Work on ${esc(l.name)}</button>`).join("")}</div></div>` : ""}
+        ${calls.length ? `<div><h3>Translators wanted</h3><div class="row">${calls.map((l) => `<a class="btn ghost small" href="#/call/${l.call.id}">Bid for ${esc(l.name)}</a>`).join("")}</div></div>` : ""}
+      </div>`;
+      document.querySelectorAll("[data-work]").forEach((b) => (b.onclick = act(async () => {
+        const t = await api(`/api/episodes/${id}/translations`, { method: "POST", body: { lang: b.dataset.work } });
+        location.hash = `#/translate/${t.id}`;
+      })));
+    }
     const loadComments = async () => {
       const cs = await api(`/api/episodes/${id}/comments`);
       $("comments").innerHTML = cs.length
@@ -265,7 +295,8 @@ const views = {
     }).join("");
 
     let panel = "";
-    if (t.status === "submitted") panel = t.can_review
+    if (t.status === "submitted" && t.is_sample) panel = `<span class="muted">Sample finished.</span>${t.sample_call_id ? `<a class="btn" href="#/call/${t.sample_call_id}">Attach it to your bid</a>` : ""}`;
+    else if (t.status === "submitted") panel = t.can_review
       ? `<input id="note" placeholder="Note to the translators (optional)" style="flex:1"><div class="row"><button class="btn danger" id="reject">Send back</button><button class="btn" id="approve">Approve</button></div>`
       : `<span class="muted">Waiting for the creator's review.</span>`;
     else if (t.status === "approved") panel = `<span class="muted">Approved — readers can choose ${esc(langName(t.lang))} now.</span> <a href="#/read/${t.episode_id}?lang=${t.lang}">Read it</a>`;
@@ -277,7 +308,8 @@ const views = {
     render(`
       <a href="#/read/${t.episode_id}" class="muted">← back to episode</a>
       <h1>${esc(t.series_title)} #${t.number} → ${esc(langName(t.lang))}</h1>
-      <div class="muted">${t.team_name ? `Team ${esc(t.team_name)}` : "Solo translation"} · <span class="badge ${t.status}">${t.status}</span></div>
+      <div class="muted">${t.team_name ? `Team ${esc(t.team_name)}` : "Solo translation"} · <span class="badge ${t.status}">${t.is_sample && t.status === "submitted" ? "sample ready" : t.status}</span></div>
+      ${t.is_sample ? `<div class="card warn-card" style="margin-top:12px">Bid sample — readers never see this. ${t.sample_call_id ? `<a href="#/call/${t.sample_call_id}">Back to the call</a>` : ""}</div>` : ""}
       ${t.review_note && t.status === "rejected" ? `<div class="card warn-card" style="margin-top:12px">Creator's note: ${esc(t.review_note)}</div>` : ""}
       <div class="stepper">${stepper}</div>
       ${open && t.can_work ? `<p class="muted">${STAGE_INFO[t.stage].tip}</p>` : ""}
@@ -363,7 +395,7 @@ const views = {
     on("advance", async () => {
       if (editing) await save();
       const r = await api(`/api/translations/${id}/advance`, { method: "POST", body: {} });
-      toast(r.status === "submitted" ? "Submitted to the creator" : `On to ${STAGE_INFO[r.stage].label}`); route();
+      toast(r.status === "submitted" ? (t.is_sample ? "Sample finished" : "Submitted to the creator") : `On to ${STAGE_INFO[r.stage].label}`); route();
     });
     on("skip", async () => { await api(`/api/translations/${id}/advance`, { method: "POST", body: { skip: true } }); route(); });
     on("sendBack", async () => {
@@ -464,6 +496,10 @@ const views = {
       ${m.my_series.length ? `<div class="grid">${m.my_series.map(tile).join("")}</div>` : `<div class="card muted">You haven't started a series. <a href="#/create">Start one</a>.</div>`}
       <h2 style="margin-top:20px">Translations</h2>
       <div class="card">${m.my_translations.length ? `<ul class="list">${m.my_translations.map((t) => tr(t, t.team_name ? ` <span class="muted">· ${esc(t.team_name)}</span>` : "")).join("")}</ul>` : `<div class="muted">Open any episode and tap Translate.</div>`}</div>
+      <h2 style="margin-top:20px">Crews you're on</h2>
+      <div class="card">${m.my_claims.length ? `<ul class="list">${m.my_claims.map((c) => `<li><a class="item" href="#/series/${c.series_id}">${esc(c.series_title)} → ${esc(langName(c.lang))}</a><span class="badge cl-${c.status}">${c.status}${c.status === "trial" ? ` · ${c.trial_left} left` : ""}</span></li>`).join("")}</ul>` : `<div class="muted">Win a bid to join a crew. <a href="#/calls">See open calls</a>.</div>`}</div>
+      <h2 style="margin-top:20px">Your bids</h2>
+      <div class="card">${m.my_bids.length ? `<ul class="list">${m.my_bids.map((b) => `<li><a class="item" href="#/call/${b.call_id}">${esc(b.series_title)} → ${esc(langName(b.lang))} <span class="muted">· ${esc(b.roles.replaceAll(",", ", "))}</span></a><span class="badge bid-${b.status}">${b.status}</span></li>`).join("")}</ul>` : `<div class="muted">No bids yet.</div>`}</div>
       <h2 style="margin-top:20px">Teams</h2>
       <div class="card">${m.teams.length ? `<ul class="list">${m.teams.map((t) => `<li><a class="item" href="#/team/${t.id}">${esc(t.name)}</a><span class="badge">${t.role}</span></li>`).join("")}</ul>` : `<div class="muted">Not in a team yet.</div>`}
         <div style="margin-top:10px"><a class="btn ghost small" href="#/teams">Browse or start a team</a></div></div>`);
@@ -575,7 +611,7 @@ const views = {
     if (needLogin()) return;
     const me = (await api("/api/me")).user;
     const q = params.get("q") || "";
-    const [users, logs] = await Promise.all([api(`/api/mod/users?q=${encodeURIComponent(q)}`), api("/api/mod/logs")]);
+    const [users, logs, cl] = await Promise.all([api(`/api/mod/users?q=${encodeURIComponent(q)}`), api("/api/mod/logs"), api("/api/mod/claims")]);
     const isAdmin = me.site_role === "admin";
     const statuses = ["active", "suspended", ...(isAdmin ? ["banned"] : [])];
     render(`
@@ -586,11 +622,132 @@ const views = {
           ${u.id === me.id ? `<span class="badge">you</span>` : `<span class="row">
             ${isAdmin ? `<select class="mini" data-role="${u.id}">${["reader", "moderator", "admin"].map((r) => `<option ${r === u.site_role ? "selected" : ""}>${r}</option>`).join("")}</select>` : `<span class="badge">${u.site_role}</span>`}
             <select class="mini" data-status="${u.id}">${[...new Set([u.account_status, ...statuses])].map((s) => `<option ${s === u.account_status ? "selected" : ""}>${s}</option>`).join("")}</select></span>`}</li>`).join("")}</ul></div>
+      <h2 style="margin-top:22px">Translation claims</h2>
+      ${cl.stale_calls.length ? `<div class="card warn-card">Creator inactive ${cl.inactive_days}+ days — you can decide: ${cl.stale_calls.map((c) => `<a href="#/call/${c.id}">${esc(c.series_title)} → ${esc(langName(c.lang))}</a>`).join(", ")}</div>` : ""}
+      <div class="stack" style="margin-top:12px">${cl.claims.map((c) => `
+        <div class="card stack">
+          <div class="row spread"><div><b><a href="#/series/${c.series_id}">${esc(c.series_title)}</a> → ${esc(c.lang_name)}</b><div class="muted">${esc(c.holder)}${c.team_id ? " (team)" : ""}</div></div>
+            <select class="mini" data-claim="${c.id}">${["trial", "active", "probation", "released", "revoked"].map((x) => `<option ${x === c.status ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+          <div class="stats">
+            <div><b>${c.ratings.score}</b><span>score${c.ratings.enough_votes ? "" : ` · needs ${cl.min_votes} votes`}</span></div>
+            <div><b>${c.ratings.votes}</b><span>reader votes</span></div>
+            <div><b>${c.ratings.crew_votes}</b><span>crew votes (not counted)</span></div>
+            <div><b>${c.days_inactive ?? "—"}d</b><span>since crew activity</span></div>
+            <div><b>${c.creator_days_inactive ?? "—"}d</b><span>creator inactive</span></div>
+            ${c.status === "trial" ? `<div><b>${c.trial_left}</b><span>trial eps left</span></div>` : ""}
+          </div>
+          ${Object.keys(c.ratings.tags).length ? `<div class="badges">${Object.entries(c.ratings.tags).map(([k, n]) => `<span class="badge">${esc(RATING_TAGS[k] || k)} × ${n}</span>`).join("")}</div>` : ""}
+          ${c.status_note ? `<div class="muted">Note: ${esc(c.status_note)}</div>` : ""}
+          ${c.reports.map((r) => `<div class="report"><span><b>@${esc(r.username)}</b> ${esc(r.body)}</span><button class="btn ghost small" data-resolve="${r.id}">Resolve</button></div>`).join("")}
+        </div>`).join("") || `<div class="card muted">No claims yet.</div>`}</div>
       <h2 style="margin-top:22px">Recent activity</h2>
       <div class="card log">${logs.map((l) => `<div><span class="muted">${esc(l.created_at)}</span> <b>${esc(l.event_type)}</b> ${esc(l.username || "—")} <span class="muted">${esc(l.details)}</span></div>`).join("")}</div>`);
     $("us").onsubmit = (ev) => { ev.preventDefault(); location.hash = `#/mod?q=${encodeURIComponent(ev.target.q.value)}`; };
     document.querySelectorAll("[data-status]").forEach((s) => (s.onchange = act(async () => { await api(`/api/mod/users/${s.dataset.status}`, { method: "POST", body: { account_status: s.value } }); toast("Updated"); route(); })));
+    document.querySelectorAll("[data-claim]").forEach((sel) => (sel.onchange = act(async () => {
+      const note = sel.value === "active" || sel.value === "trial" ? "" : (window.prompt?.("Reason (shown to the crew and creator):") || "");
+      await api(`/api/claims/${sel.dataset.claim}/status`, { method: "POST", body: { status: sel.value, note } });
+      toast("Claim updated"); route();
+    })));
+    document.querySelectorAll("[data-resolve]").forEach((b) => (b.onclick = act(async () => { await api(`/api/mod/reports/${b.dataset.resolve}/resolve`, { method: "POST" }); route(); })));
     document.querySelectorAll("[data-role]").forEach((s) => (s.onchange = act(async () => { await api(`/api/mod/users/${s.dataset.role}`, { method: "POST", body: { site_role: s.value } }); toast("Role changed"); route(); })));
+  },
+
+  async calls() {
+    const cs = await api("/api/calls");
+    render(`
+      <h1>Translators wanted</h1>
+      <p class="muted">Creators looking for a crew. Bid with a sample; the creator picks. Winners start with a 3-episode trial.</p>
+      ${cs.length ? `<div class="stack">${cs.map((c) => `<a class="card row spread call-row" href="#/call/${c.id}">
+        <div class="row"><div class="thumb" style="background-image:url('${esc(c.cover_url || "")}')"></div>
+        <div><b>${esc(c.series_title)}</b> → ${esc(c.lang_name)}<div class="muted">${MODE_LABEL[c.mode]} · ${c.bid_count} bid${c.bid_count === 1 ? "" : "s"}</div></div></div>
+        <span class="muted">→</span></a>`).join("")}</div>` : `<div class="empty">No open calls right now.</div>`}`);
+  },
+
+  async call(params, id) {
+    const c = await api(`/api/calls/${id}`);
+    const mineBid = c.bids.find((b) => b.username === state.username && b.status === "pending");
+    const open = c.status === "open";
+    const teamAllowed = c.mode !== "individuals", soloAllowed = c.mode !== "team";
+    const samples = [...c.my_samples.map((x) => ({ id: x.id, label: `Sample: episode ${x.number} (${x.status === "submitted" ? "finished" : STAGE_INFO[x.stage].label})` })),
+      ...c.my_portfolio.map((x) => ({ id: x.id, label: `Past work: ${x.series_title} #${x.number} → ${langName(x.lang)}` }))];
+    const sampleLink = (b) => !b.sample ? "—" : b.sample.is_sample
+      ? `<a href="#/translate/${b.sample.id}">Sample: ep ${b.sample.number}</a>`
+      : `<a href="#/read/${b.sample.episode_id}?lang=${b.sample.lang}">Past work: ${esc(b.sample.series_title)} #${b.sample.number} (${esc(b.sample.lang)})</a>`;
+    render(`
+      <a href="#/series/${c.series_id}" class="muted">← ${esc(c.series_title)}</a>
+      <h1>${esc(c.series_title)} → ${esc(langName(c.lang))}</h1>
+      <div class="muted">${MODE_LABEL[c.mode]} · <span class="badge ${open ? "submitted" : "draft"}">${c.status}</span>${c.sample_episode_id ? ` · sample: episode ${c.episodes.find((e) => e.id === c.sample_episode_id)?.number ?? ""}` : ""}</div>
+      ${c.description ? `<p>${esc(c.description)}</p>` : ""}
+
+      ${c.can_decide ? `
+      <h2 style="margin-top:22px">Bids (${c.bids.length})</h2>
+      ${c.creator_inactive ? `<div class="card warn-card">The creator has been inactive for 30+ days, so moderators can decide this call.</div>` : ""}
+      <p class="muted">Pick one team, or individuals who together cover translate, typeset, proofread and QC (cleaning is optional). The winner starts on a 3-episode trial.</p>
+      <div class="stack">${c.bids.map((b) => `
+        <label class="card bid ${b.status}">
+          <div class="row spread"><div class="row">${open && b.status === "pending" ? `<input type="checkbox" data-pick="${b.id}">` : ""}
+            <div><b>${b.team_name ? `${esc(b.team_name)} <span class="badge">team</span>` : `${esc(b.display_name)} <span class="muted">@${esc(b.username)}</span>`}</b>
+            <div class="muted">${esc(b.roles.split(",").map((r) => STAGE_INFO[r].label).join(" · "))}</div></div></div>
+            <span class="badge bid-${b.status}">${b.status}</span></div>
+          ${b.message ? `<div>${esc(b.message)}</div>` : ""}
+          <div class="stats">
+            <div><b>${esc(b.rate || "—")}</b><span>asking</span></div>
+            <div><b>${b.track_record}</b><span>approved episodes on Omnimics</span></div>
+          </div>
+          <div class="muted">${sampleLink(b)}${b.sample_note ? ` — ${esc(b.sample_note)}` : ""}</div>
+        </label>`).join("") || `<div class="card muted">No bids yet.</div>`}</div>
+      ${open ? `<div class="sticky-actions"><div class="card row spread"><button class="btn ghost danger-text" id="cancelCall">Cancel call</button><button class="btn" id="award">Award selected</button></div></div>` : ""}
+      ` : `
+      <div class="muted" style="margin-top:6px">${c.bid_count} bid${c.bid_count === 1 ? "" : "s"} so far</div>
+      ${mineBid ? `<div class="card row spread" style="margin-top:16px"><span>Your bid is in <span class="badge bid-pending">pending</span> — you can update it below.</span><button class="btn ghost small" id="withdraw">Withdraw</button></div>` : ""}
+      ${c.bids.filter((b) => b.status !== "pending").map((b) => `<div class="card" style="margin-top:12px">Your bid: <span class="badge bid-${b.status}">${b.status}</span></div>`).join("")}
+      ${open ? `
+      <form id="bf" class="card" style="margin-top:16px">
+        <h2>${mineBid ? "Update your bid" : "Bid"}</h2>
+        ${teamAllowed && c.my_owned_teams.length ? `<label>Bid as</label><select name="team">${soloAllowed ? `<option value="">Myself</option>` : ""}${c.my_owned_teams.map((t) => `<option value="${t.id}" ${mineBid && mineBid.team_id === t.id ? "selected" : ""}>${esc(t.name)} (whole team)</option>`).join("")}</select>` : ""}
+        ${!soloAllowed && !c.my_owned_teams.length ? `<div class="warn-card card" style="margin-top:10px">This call is for teams. <a href="#/teams">Start a team</a> first.</div>` : ""}
+        <div id="roleBox"><label>Roles you'll take (solo bids)</label>
+          <div class="chips">${STAGES_ORDER.map((st) => `<label class="chip"><input type="checkbox" name="roles" value="${st}" ${mineBid && mineBid.roles.split(",").includes(st) ? "checked" : ""}> ${STAGE_INFO[st].label}</label>`).join("")}</div></div>
+        <label>Sample</label>
+        <select name="sample">${samples.length ? samples.map((x) => `<option value="${x.id}" ${mineBid && mineBid.sample_translation_id === x.id ? "selected" : ""}>${esc(x.label)}</option>`).join("") : `<option value="">No samples yet — make one below</option>`}</select>
+        <div class="row" style="margin-top:8px"><select id="sampleEp" style="width:auto">${c.episodes.map((e) => `<option value="${e.id}" ${e.id === c.sample_episode_id ? "selected" : ""}>Episode ${e.number}${e.id === c.sample_episode_id ? " (requested)" : ""}</option>`).join("")}</select><button type="button" class="btn ghost small" id="makeSample">Make a new sample</button></div>
+        <label>Why this sample? (optional)</label><input name="sample_note" value="${esc(mineBid?.sample_note || "")}">
+        <label>Message to the creator</label><textarea name="message" rows="3">${esc(mineBid?.message || "")}</textarea>
+        <label>Your rate (optional)</label><input name="rate" placeholder="e.g. SGD 20 / episode" value="${esc(mineBid?.rate || "")}">
+        <div style="margin-top:16px"><button class="btn">${mineBid ? "Update bid" : "Submit bid"}</button></div>
+      </form>` : ""}`}`);
+
+    if (c.can_decide) {
+      on("award", async () => {
+        const ids = [...document.querySelectorAll("[data-pick]:checked")].map((x) => +x.dataset.pick);
+        if (!ids.length) return toast("Tick the bid(s) you're choosing", true);
+        await api(`/api/calls/${id}/award`, { method: "POST", body: { bid_ids: ids } });
+        toast("Awarded — the crew starts on a trial"); location.hash = `#/series/${c.series_id}`;
+      });
+      on("cancelCall", async () => { await api(`/api/calls/${id}/cancel`, { method: "POST" }); toast("Call cancelled"); route(); });
+      return;
+    }
+    on("withdraw", async () => { await api(`/api/bids/${mineBid.id}/withdraw`, { method: "POST" }); toast("Bid withdrawn"); route(); });
+    const f = $("bf");
+    if (!f) return;
+    const syncRoles = () => { const t = f.team && f.team.value; $("roleBox").style.display = t ? "none" : ""; };
+    if (f.team) f.team.onchange = syncRoles;
+    syncRoles();
+    on("makeSample", async () => {
+      if (needLogin()) return;
+      const r = await api(`/api/calls/${id}/samples`, { method: "POST", body: { episode_id: +$("sampleEp").value, team_id: f.team ? +f.team.value || null : null } });
+      location.hash = `#/translate/${r.id}`;
+    });
+    f.onsubmit = act(async (ev) => {
+      ev.preventDefault();
+      if (needLogin()) return;
+      await api(`/api/calls/${id}/bids`, { method: "POST", body: {
+        team_id: f.team ? +f.team.value || null : null,
+        roles: [...f.querySelectorAll("[name=roles]:checked")].map((x) => x.value),
+        sample_translation_id: +f.sample.value || null, sample_note: f.sample_note.value, message: f.message.value, rate: f.rate.value } });
+      toast("Bid sent"); route();
+    });
   },
 
   async login(params) {
@@ -615,13 +772,64 @@ const views = {
   },
 };
 
+const STAGES_ORDER = ["clean", "translate", "typeset", "proofread", "qc"];
+
+// Translations section on a series page: who holds each language, open calls, creator controls.
+async function renderTranslations(id, s) {
+  const tr = await api(`/api/series/${id}/translations`);
+  const box = $("translations");
+  const rows = tr.languages.filter((l) => l.claim || l.call || l.approved);
+  const free = tr.languages.filter((l) => !l.claim && !l.call);
+  box.innerHTML = `
+    ${rows.length ? `<ul class="list">${rows.map((l) => `<li><div class="item"><b>${esc(l.name)}</b>
+        <div class="muted">${l.claim ? `${esc(l.claim.holder)}${l.claim.status ? ` · <span class="badge cl-${l.claim.status}">${l.claim.status}${l.claim.status === "trial" ? ` · ${l.claim.trial_left} left` : ""}</span>` : ""}` : "No crew yet"} · ${l.approved} ep${l.approved === 1 ? "" : "s"} published</div></div>
+        <span class="row">${l.call ? `<a class="btn ghost small" href="#/call/${l.call.id}">${tr.is_creator ? "View bids" : "Bid"}</a>` : ""}
+        ${l.claim && tr.is_creator && l.claim.status !== "probation" ? `<button class="btn ghost small" data-cstatus="${l.claim.id}|probation">Probation</button>` : ""}
+        ${l.claim && tr.is_creator && l.claim.status === "probation" ? `<button class="btn ghost small" data-cstatus="${l.claim.id}|active">Lift probation</button>` : ""}
+        ${l.claim && tr.is_creator ? `<button class="btn ghost small" data-cstatus="${l.claim.id}|released">Release</button>` : ""}
+        ${l.claim && state.username && !tr.is_creator && !l.claim.is_member ? `<button class="btn ghost small" data-concern="${l.claim.id}">Raise a concern</button>` : ""}</span></li>`).join("")}</ul>`
+      : `<div class="muted">${tr.is_creator ? "No translations yet. Open a call to find a crew." : "Not translated yet."}</div>`}
+    <form id="concernForm" hidden style="margin-top:10px"><label>What's wrong? Moderators will look into it.</label><textarea name="body" rows="2"></textarea><div style="margin-top:8px"><button class="btn small">Send to moderators</button></div></form>
+    ${tr.is_creator && tr.accept_translations && free.length ? `
+    <details style="margin-top:14px"><summary><b>＋ Find translators</b></summary>
+      <form id="callForm">
+        <div class="row" style="align-items:flex-start">
+          <div style="flex:1"><label>Language</label><select name="lang">${free.map((l) => `<option value="${l.lang}">${esc(l.name)}</option>`).join("")}</select></div>
+          <div style="flex:1"><label>Who can bid</label><select name="mode">${Object.entries(MODE_LABEL).map(([k, v]) => `<option value="${k}" ${k === "either" ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+        </div>
+        <label>Sample episode everyone should try (optional — bidders may also show past work)</label>
+        <select name="sample"><option value="">Bidder's choice</option>${s.episodes.map((e) => `<option value="${e.id}">Episode ${e.number}: ${esc(e.title)}</option>`).join("")}</select>
+        <label>What you're looking for</label><textarea name="description" rows="2" placeholder="Tone, schedule, anything bidders should know"></textarea>
+        <div style="margin-top:12px"><button class="btn small">Open call</button></div>
+      </form></details>` : ""}`;
+  document.querySelectorAll("[data-cstatus]").forEach((b) => (b.onclick = act(async () => {
+    const [cid, status] = b.dataset.cstatus.split("|");
+    if (status === "released" && !confirm("Release this crew? The language opens up again.")) return;
+    await api(`/api/claims/${cid}/status`, { method: "POST", body: { status } });
+    toast("Updated"); route();
+  })));
+  let concernId = null;
+  document.querySelectorAll("[data-concern]").forEach((b) => (b.onclick = () => { concernId = b.dataset.concern; $("concernForm").hidden = false; $("concernForm").body.focus(); }));
+  $("concernForm").onsubmit = act(async (ev) => {
+    ev.preventDefault();
+    await api(`/api/claims/${concernId}/reports`, { method: "POST", body: { body: ev.target.body.value } });
+    ev.target.reset(); ev.target.hidden = true; toast("Sent to moderators");
+  });
+  const cf = $("callForm");
+  if (cf) cf.onsubmit = act(async (ev) => {
+    ev.preventDefault();
+    const r = await api(`/api/series/${id}/calls`, { method: "POST", body: { lang: cf.lang.value, mode: cf.mode.value, sample_episode_id: +cf.sample.value || null, description: cf.description.value } });
+    toast("Call opened"); location.hash = `#/call/${r.id}`;
+  });
+}
+
 // ---------- router ----------
 async function route() {
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const parts = path.split("/").filter(Boolean);
   const name = parts[0] || "home";
   const params = new URLSearchParams(qs || "");
-  const tabOf = { settings: "me", mod: "me", team: "me", teams: "home", user: "", translate: "me" };
+  const tabOf = { settings: "me", mod: "me", team: "me", teams: "home", user: "", translate: "me", calls: "home", call: "home" };
   const tab = tabOf[name] ?? name;
   document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
   try {

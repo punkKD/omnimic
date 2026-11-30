@@ -200,3 +200,29 @@ select.mini { width: auto; max-width: 130px; padding: 4px 8px; font-size: .78rem
 .editor .block .sizer button { border: 0; border-radius: 8px; padding: 3px 7px; font: 700 .7rem var(--sans); background: var(--lav-400); color: var(--stone-900); cursor: pointer; }
 .log { font-size: .8rem; line-height: 1.6; max-height: 420px; overflow: auto; }
 .log > div { border-bottom: 1px solid var(--stone-600); padding: 4px 0; }
+
+/* ---------- claims, bidding, ratings ---------- */
+.stars { display: flex; gap: 6px; }
+.stars button { border: 0; background: none; font-size: 1.9rem; line-height: 1; color: var(--stone-500); cursor: pointer; padding: 0 2px; }
+.stars button.on { color: var(--lav-300); }
+button.chip { font: inherit; font-size: .82rem; }
+label.chip { display: inline-flex; gap: 6px; align-items: center; margin: 0; color: var(--mist); }
+label.chip input { width: auto; }
+.stats { display: flex; flex-wrap: wrap; gap: 10px; }
+.stats > div { background: var(--stone-800); border-radius: 12px; padding: 8px 12px; min-width: 92px; }
+.stats b { display: block; font-size: 1.05rem; color: var(--lav-300); font-weight: 600; }
+.stats span { font-size: .72rem; color: var(--stone-300); }
+.badge.cl-trial { background: rgba(242, 207, 138, .15); color: var(--warn); }
+.badge.cl-active { background: rgba(159, 216, 181, .15); color: var(--ok); }
+.badge.cl-probation, .badge.cl-revoked { background: rgba(242, 154, 154, .15); color: var(--bad); }
+.badge.cl-released { background: var(--stone-600); color: var(--stone-300); }
+.badge.bid-pending { background: rgba(242, 207, 138, .15); color: var(--warn); }
+.badge.bid-won { background: rgba(159, 216, 181, .15); color: var(--ok); }
+.badge.bid-lost, .badge.bid-withdrawn { background: var(--stone-600); color: var(--stone-300); }
+label.card.bid { display: block; margin: 0; color: var(--mist); font-size: .95rem; cursor: pointer; }
+label.card.bid > * + * { margin-top: 10px; }
+label.card.bid input[type=checkbox] { width: 20px; height: 20px; }
+.call-row { color: var(--mist); }
+.thumb { width: 48px; height: 64px; border-radius: 10px; background: var(--stone-600) center/cover; flex: none; }
+.report { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(242, 154, 154, .08); font-size: .88rem; }
+.danger-text { color: var(--bad); }

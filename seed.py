@@ -6,6 +6,7 @@ Demo logins (password for all: omnimics)
   mei    - team member; assigned the proofread stage of a Korean translation
   demo   - reader whose preferred language is Chinese
   admin  - site admin (moderation panel)
+  yuki   - freelance Japanese translator with a pending bid on the open Japanese call
 """
 import os
 import random
@@ -32,6 +33,9 @@ FAN = [("Kai's sketch", "What if the stone could talk back?", "如果石头会�
 
 KO = {"Left is home. Right is new.": "왼쪽은 집. 오른쪽은 새로운 곳.",
       "Fine. Just this once.": "좋아. 이번 한 번만."}  # deliberately left for mei to proofread
+
+JA = {"Did you hear that?": "今の、聞こえた？", "It's... humming.": "…ハミングしてる。",
+      "Warm. Like it knows me.": "あったかい。私のこと知ってるみたい。"}
 
 BUBBLE = dict(x=12.0, y=8.0, w=58.0, h=16.0)  # % of page — matches the SVG below
 
@@ -96,7 +100,7 @@ def main():
     ids = {}
     for u, name, role, lang in [("aria", "Aria Stone", "reader", None), ("kai", "Kai", "reader", None),
                                 ("mei", "Mei Lin", "reader", None), ("demo", "Demo Reader", "reader", "zh"),
-                                ("admin", "Omnimics Admin", "admin", None)]:
+                                ("admin", "Omnimics Admin", "admin", None), ("yuki", "Yuki Tanaka", "reader", "ja")]:
         ids[u] = c.execute("INSERT INTO users (username, email, password_hash, display_name, site_role, preferred_lang) "
                            "VALUES (?,?,?,?,?,?)", (u, f"{u}@example.com", pw, name, role, lang)).lastrowid
     team = c.execute("INSERT INTO teams (name, description, owner_id) VALUES (?,?,?)",
@@ -104,15 +108,24 @@ def main():
     c.executemany("INSERT INTO team_members (team_id, user_id, role) VALUES (?,?,?)",
                   [(team, ids["kai"], "owner"), (team, ids["mei"], "member")])
 
-    def add_translation(eid, lang, status, stage="qc", team_id=None, assign=None):
+    def add_claim(series_id, lang, status, trial_left, team_id=None, members=()):
+        cid = c.execute("INSERT INTO claims (series_id, lang, team_id, status, trial_left) VALUES (?,?,?,?,?)",
+                        (series_id, lang, team_id, status, trial_left)).lastrowid
+        c.executemany("INSERT INTO claim_members (claim_id, user_id, stage) VALUES (?,?,?)",
+                      [(cid, ids[u], st) for u, st in members])
+        return cid
+
+    def add_translation(eid, lang, status, stage="qc", team_id=None, assign=None, claim=None,
+                        translator="kai", is_sample=0):
         """assign: {stage: username}; stages before `stage` are marked done."""
-        tid = c.execute("INSERT INTO translations (episode_id, lang, translator_id, team_id, stage, status, reviewed_at) "
-                        "VALUES (?,?,?,?,?,?, CASE WHEN ?='approved' THEN datetime('now') END)",
-                        (eid, lang, ids["kai"], team_id, stage, status, status)).lastrowid
+        tid = c.execute("INSERT INTO translations (episode_id, lang, translator_id, team_id, claim_id, is_sample, "
+                        "stage, status, reviewed_at) "
+                        "VALUES (?,?,?,?,?,?,?,?, CASE WHEN ?='approved' THEN datetime('now') END)",
+                        (eid, lang, ids[translator], team_id, claim, is_sample, stage, status, status)).lastrowid
         finished = status != "draft"
         for st in omni.STAGES:
             done = finished or omni.STAGES.index(st) < omni.STAGES.index(stage)
-            who = ids[(assign or {}).get(st, "kai")]
+            who = ids[(assign or {}).get(st, translator)]
             c.execute("INSERT INTO translation_tasks (translation_id, stage, assignee_id, done_by, done_at, skipped) "
                       "VALUES (?,?,?,?,?,?)", (tid, st, who, who if done else None,
                                                "2026-11-30 12:00:00" if done else None, int(done and st == "clean")))
@@ -132,9 +145,18 @@ def main():
                   [(sid, ids["aria"], "author"), (sid, ids["aria"], "artist"),
                    (gid, ids["aria"], "author"), (gid, ids["mei"], "artist")])
 
+    # Claims: who holds each language of Lavender Hollow.
+    crew = [("kai", "all"), ("mei", "all")]
+    zh_claim = add_claim(sid, "zh", "active", 0, team, crew)        # passed its trial
+    ko_claim = add_claim(sid, "ko", "trial", 3, team, crew)         # just won, on trial
+    ms_claim = add_claim(sid, "ms", "trial", 3, None, [("kai", "all")])  # a solo translator
+    claim_of = {"zh": zh_claim, "ko": ko_claim, "ms": ms_claim}
+    ep_ids = []
+
     for n, (ep_title, panels) in enumerate(STORY, 1):
         eid = c.execute("INSERT INTO episodes (series_id, number, title) VALUES (?,?,?)",
                         (sid, n, ep_title)).lastrowid
+        ep_ids.append(eid)
         page_ids = []
         for i, (cap, bub, *_rest) in enumerate(panels):
             url = write(f"lh_e{n}_p{i}.svg", panel_svg(cap, bub, 250 + i * 15))
@@ -142,14 +164,16 @@ def main():
                                       (eid, i, url)).lastrowid)
         # Chinese: approved (team job). Malay: waiting for review on ep 1.
         # Korean: ep 2 is mid-pipeline at proofread, assigned to mei.
-        plan = [("zh", 2, add_translation(eid, "zh", "approved", team_id=team))]
+        plan = [("zh", 2, add_translation(eid, "zh", "approved", team_id=team, claim=zh_claim))]
         if n == 1:
-            plan.append(("ms", 3, add_translation(eid, "ms", "submitted")))
+            plan.append(("ms", 3, add_translation(eid, "ms", "submitted", claim=ms_claim)))
         else:
             plan.append(("ko", None, add_translation(eid, "ko", "draft", stage="proofread", team_id=team,
-                                                     assign={"proofread": "mei", "qc": "mei"})))
+                                                     assign={"proofread": "mei", "qc": "mei"}, claim=ko_claim)))
+        if n == 1:  # yuki's sample for the open Japanese call (never shown to readers)
+            plan.append(("ja", 4, add_translation(eid, "ja", "submitted", translator="yuki", is_sample=1)))
         for lang, col, tid in plan:
-            texts = [p[col] if col else KO.get(p[1], p[1]) for p in panels]
+            texts = [(p[col] if col < len(p) else JA.get(p[1], p[1])) if col else KO.get(p[1], p[1]) for p in panels]
             c.executemany("INSERT INTO translation_blocks (translation_id, page_id, x, y, w, h, text, font_size) "
                           "VALUES (?,?,?,?,?,?,?,?)",
                           [(tid, pid, BUBBLE["x"] + 1, BUBBLE["y"] + 1, BUBBLE["w"] - 2, BUBBLE["h"] - 2,
@@ -165,12 +189,34 @@ def main():
                   (feid, i, write(f"fan_p{i}.svg", panel_svg(cap, bub, 290))))
 
     c.execute("INSERT INTO series_credits VALUES (?,?,?)", (fan, ids["kai"], "author"))
+
+    # An open call for Japanese, with two bids: yuki (solo, made a sample for this call)
+    # and Lavender Scans (team, showing their approved Chinese work as a portfolio sample).
+    call = c.execute("INSERT INTO recruitment_calls (series_id, lang, mode, sample_episode_id, description, created_by) "
+                     "VALUES (?,?,?,?,?,?)", (sid, "ja", "either", ep_ids[0],
+                                              "Looking for a Japanese crew. Please sample episode 1.", ids["aria"])).lastrowid
+    ja_sample = c.execute("SELECT id FROM translations WHERE lang = 'ja' AND is_sample = 1").fetchone()[0]
+    zh_ep1 = c.execute("SELECT id FROM translations WHERE lang = 'zh' AND claim_id = ? ORDER BY id LIMIT 1",
+                       (zh_claim,)).fetchone()[0]
+    c.execute("INSERT INTO bids (call_id, bidder_id, roles, message, rate, sample_translation_id, sample_note) "
+              "VALUES (?,?,?,?,?,?,?)", (call, ids["yuki"], "translate,typeset,proofread,qc",
+                                         "Native Japanese speaker, 3 years of fan translation.", "SGD 20 / episode",
+                                         ja_sample, "Episode 1, as requested."))
+    c.execute("INSERT INTO bids (call_id, bidder_id, team_id, roles, message, rate, sample_translation_id, sample_note) "
+              "VALUES (?,?,?,?,?,?,?,?)", (call, ids["kai"], team, ",".join(omni.STAGES),
+                                           "We already do your Chinese edition.", "SGD 45 / episode",
+                                           zh_ep1, "Our approved Chinese ep 1 (we're adding a JP member)."))
+
+    # Hidden end-of-chapter ratings on the Chinese edition (mei's is a crew vote: kept but not counted).
+    for u, stars, tags in [("demo", 5, ""), ("yuki", 3, "unnatural"), ("mei", 5, "")]:
+        c.execute("INSERT INTO translation_ratings (translation_id, user_id, stars, tags, is_crew) VALUES (?,?,?,?,?)",
+                  (zh_ep1, ids[u], stars, tags, int(u in ("kai", "mei"))))
     c.execute("INSERT INTO follows VALUES (?, ?)", (ids["demo"], sid))
     c.execute("INSERT INTO comments (episode_id, user_id, body) VALUES (1, ?, 'That glow!! Need ep 2 now')",
               (ids["demo"],))
     conn.commit()
     conn.close()
-    print(f"Seeded {omni.DB_PATH}. Logins: aria / kai / mei / demo / admin, password: omnimics")
+    print(f"Seeded {omni.DB_PATH}. Logins: aria / kai / mei / demo / admin / yuki, password: omnimics")
 
 
 if __name__ == "__main__":

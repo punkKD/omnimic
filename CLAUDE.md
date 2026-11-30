@@ -14,12 +14,16 @@ pip install -r requirements.txt
 python seed.py     # rerun after ANY change to schema.sql
 python app.py      # http://localhost:5000
 ```
-Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner), `mei` (team member, proofread assigned), `demo` (reader, prefers Chinese), `admin`.
+Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner), `mei` (team member, proofread assigned), `demo` (reader, prefers Chinese), `admin`, `yuki` (freelancer with a pending Japanese bid).
 
 ## Domain rules (don't break these)
 - Translations are **text boxes over the original pages** (`translation_blocks`, positions in % of the page). Art is never re-uploaded for text. The optional clean stage can upload text-free pages (`translation_pages`).
 - Pipeline: `clean → translate → typeset → proofread → qc → creator review`. Only the current stage's assignee or a lead (the person who started it, or the team owner) can work on it. Text boxes can only be edited in the translate/typeset/proofread stages.
-- Readers only ever see **approved** translations.
+- Readers only ever see **approved**, non-sample translations.
+- **Claims:** one live claim (`trial`/`active`/`probation`) per series + language (unique index). Only the claim's crew (`claim_members`) can start real translations. Everyone else gets in by bidding.
+- **Bidding:** the creator opens a `recruitment_call` (team / individuals / either). Bids attach a sample: a sample translation made for the call (`is_sample = 1`, never shown to readers or sent for review), or the bidder's own approved past work. The creator awards one team bid, or individual bids that together cover translate, typeset, proofread and qc (clean is optional, and no stage is covered twice). Moderators may award only if the creator has been inactive 30+ days.
+- **Trial:** a new claim needs 3 approved episodes to become `active`. The creator can put a claim on probation or release it. Only moderators can revoke it. Anyone can raise a concern (`claim_reports`).
+- **Ratings:** end-of-chapter 1–5 stars + tags. Hidden from the public; moderators see a Bayesian average (needs 20 votes). Votes from the crew are stored with `is_crew = 1` and excluded from the score.
 - A fan work is a series with `parent_series_id`. It's only allowed if the original has `allow_fan_works = 1`.
 - Series status `removed` is set by moderators only, and hides the series from everyone except its creator and moderators.
 - Roles: `users.site_role` is reader/moderator/admin. Only admins can ban users or change roles.
