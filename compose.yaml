@@ -1,0 +1,19 @@
+services:
+  omnimics:
+    build: .
+    image: omnimics:latest
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      OMNIMICS_DATA_DIR: /data
+      OMNIMICS_UPLOAD_DIR: /data/uploads
+    ports:
+      - "5000:5000"
+    volumes:
+      # the database and uploaded pages live here, so they survive rebuilds
+      - omnimics-data:/data
+
+volumes:
+  omnimics-data:
+    name: omnimics-data

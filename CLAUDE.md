@@ -3,16 +3,24 @@
 A phone-friendly webtoon/comics reader built around community translation. Omnimics is the middleman between creators and translators. See README.md for the product idea and roadmap.
 
 ## Stack and layout
-- **Backend:** Flask + SQLite (`app.py`). A JSON API under `/api/*`, token auth through the `Authorization: Bearer` header.
-- **Database (OmnimicsDB):** `schema.sql`. No migrations yet. `python seed.py` deletes and rebuilds `omnimics.db` with demo data.
-- **Frontend:** plain JavaScript single-page app in `static/` (`app.js`, `style.css`). No build step, no npm, no framework. Hash routing (`#/series/1`, `#/translate/4`…); each screen is a function in the `views` object.
-- **Uploads:** saved to `static/uploads/` (gitignored). `seed.py` generates SVG demo pages there.
+Same pattern as the team's Smart Grocer project: one folder per area, each with a Manager class; `main.py` wires them together.
+- **Backend:** Flask + SQLite. Managers hold all the logic:
+  `Accounts/account_manager.py`, `Teams/team_manager.py`, `Comics/series_manager.py`, `Comics/reader_manager.py`,
+  `Translation/pipeline_manager.py`, `Recruitment/{claim,bidding,rating}_manager.py`, `Moderation/moderation_manager.py`.
+  `API/*_routes.py` are thin Flask blueprints: parse the request, call one manager method, return JSON.
+- **Storage:** `Data/DataStorage.py` (abstract) and `Data/DBStorage.py` (SQLite). Managers only use `execute / execute_many / query_all / query_one / query_scalar / commit`.
+- **Database (OmnimicsDB):** `Data/schema.sql`. No migrations yet. `python main.py --seed` deletes and rebuilds `omnimics.db` with demo data (`Data/seed_data.py`).
+- **Frontend:** plain JavaScript ES modules in `Web/static/js/`. No build step, no npm, no framework. `main.js` is the hash router (`#/series/1`, `#/translate/4`…). There's one file per screen in `pages/`, shared helpers in `core/` (`ui.js`, `api.js`, `state.js`, `constants.js`), and shared pieces in `components/`. CSS: `Web/static/css/style.css`.
+- **Uploads:** `Web/static/uploads/` by default (gitignored), or `OMNIMICS_UPLOAD_DIR`. Always served at `/static/uploads/...`.
+- **Settings:** `Core/settings.py` reads env vars (`OMNIMICS_DB`, `OMNIMICS_DATA_DIR`, `OMNIMICS_UPLOAD_DIR`, `OMNIMICS_SEED_DEMO`, `PORT`), and a local `.env` if present.
 
 ## Run
 ```bash
 pip install -r requirements.txt
-python seed.py     # rerun after ANY change to schema.sql
-python app.py      # http://localhost:5000
+python main.py --seed                       # rerun after ANY change to Data/schema.sql
+python main.py                              # http://localhost:5000
+python -m unittest discover -s tests        # run before every commit
+docker compose up --build                   # optional; data on the omnimics-data volume
 ```
 Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner), `mei` (team member, proofread assigned), `demo` (reader, prefers Chinese), `admin`, `yuki` (freelancer with a pending Japanese bid).
 
@@ -28,15 +36,19 @@ Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner),
 - Series status `removed` is set by moderators only, and hides the series from everyone except its creator and moderators.
 - Roles: `users.site_role` is reader/moderator/admin. Only admins can ban users or change roles.
 - Leak deterrence is deliberately light (a faint per-reader watermark, no right-click). Don't add DRM or anything aggressive.
-- Log notable actions with `log(EVENT, details)`. The event name must be in `LOG_EVENTS`.
+- Log notable actions with `ActivityLog.record(EVENT, details, actor=actor)`. The event name must be in `ActivityLog.EVENTS`.
 
 ## Conventions
-- SQL goes through the `q / rows / one / scalar` helpers in app.py, always with `?` parameters, never string formatting.
+- Managers never import Flask's `request`. They take an `Actor` (or `None` for a guest) and plain values, and raise `OmnimicsError(message, status)` to refuse. The error handler returns `{"error": message}` and rolls back the request's uncommitted writes. Commit only when an action fully succeeds.
+- Dependencies go one way: `ClaimManager` → `PipelineManager` → `BiddingManager` / `RatingManager` → `ModerationManager`. Wire new managers in `main.build_services` and add them to `API/services.Services`.
+- SQL always uses `?` parameters, never string formatting of values.
+- New behaviour needs a test in `tests/` (`OmnimicsTestCase` gives a fresh demo database and `self.call(method, path, user, json=...)`).
+- New screens: add `Web/static/js/pages/<name>.js` exporting `async function <name>(params, id)`, and register it in `js/main.js`. Call `refresh()` (from `core/ui.js`) to re-render after saving.
 - Escape every piece of user text in the frontend with `esc()`.
 - Wrap click handlers with `act()` / `on()` so errors show up as a toast.
 - Mobile-first: check new screens at about 390px wide.
 - The design (stone + lavender) will be redone later. Keep styling in `style.css` using the existing CSS variables.
-- Work on a `feature/*` branch and merge into `main` when it runs.
+- Work on a `feature/*` branch and merge into `main` when the tests pass.
 
 ## Known gaps / next up
 - No migrations (consider Alembic, or simple versioned SQL files, before real users join)
