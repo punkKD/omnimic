@@ -34,8 +34,8 @@ STORY = [  # (title, [(panel lines, bubble text, zh, ms), ...])
 ]
 FAN = [("Kai's sketch", "What if the stone could talk back?", "如果石头会回话呢？", "Kalau batu itu boleh bercakap?")]
 
-KO = {"Left is home. Right is new.": "왼쪽은 집. 오른쪽은 새로운 곳.",
-      "Fine. Just this once.": "좋아. 이번 한 번만."}  # deliberately left for mei to proofread
+# "Fine. Just this once." is deliberately left in English: the automatic checks flag it for mei.
+KO = {"Left is home. Right is new.": "왼쪽은 집. 오른쪽은 새로운 곳."}
 
 JA = {"Did you hear that?": "今の、聞こえた？", "It's... humming.": "…ハミングしてる。",
       "Warm. Like it knows me.": "あったかい。私のこと知ってるみたい。"}
@@ -158,6 +158,7 @@ def seed_database(settings: Settings | None = None, verbose: bool = True) -> Non
     # Claims: who holds each language of Lavender Hollow.
     crew = [("kai", "all"), ("mei", "all")]
     zh_claim = add_claim(sid, "zh", "active", 0, team, crew)        # passed its trial
+    c.execute("UPDATE claims SET release_every_days = 7 WHERE id = ?", (zh_claim,))
     ko_claim = add_claim(sid, "ko", "trial", 3, team, crew)         # just won, on trial
     ms_claim = add_claim(sid, "ms", "trial", 3, None, [("kai", "all")])  # a solo translator
     claim_of = {"zh": zh_claim, "ko": ko_claim, "ms": ms_claim}
@@ -216,6 +217,10 @@ def seed_database(settings: Settings | None = None, verbose: bool = True) -> Non
               "VALUES (?,?,?,?,?,?,?,?)", (call, ids["kai"], team, ",".join(STAGES),
                                            "We already do your Chinese edition.", "SGD 45 / episode",
                                            zh_ep1, "Our approved Chinese ep 1 (we're adding a JP member)."))
+
+    # Glossary: the agreed Chinese name for Aria, and a misspelling to catch.
+    c.execute("INSERT INTO glossary_terms (series_id, lang, source_term, translation, wrong_variants, created_by) "
+              "VALUES (?,?,?,?,?,?)", (sid, "zh", "Aria", "艾莉亚", "艾丽娅,阿莉娅", ids["kai"]))
 
     # Hidden end-of-chapter ratings on the Chinese edition (mei's is a crew vote: kept but not counted).
     for u, stars, tags in [("demo", 5, ""), ("yuki", 3, "unnatural"), ("mei", 5, "")]:

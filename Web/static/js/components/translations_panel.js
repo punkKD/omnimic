@@ -4,6 +4,14 @@ import { esc, $, toast, act, on, refresh } from "../core/ui.js";
 import { api } from "../core/api.js";
 
 // Translations section on a series page: who holds each language, open calls, creator controls.
+// "Next: ep 3 · Proofreading (4 of 5) · expected 2026-12-05" — what readers see about a language.
+export function progressLine(p) {
+  if (p.up_to_date) return `<div class="progress-line ok small">✓ Up to date${p.every_days ? ` · new episodes every ${p.every_days} days` : ""}</div>`;
+  const bar = p.step ? `<span class="pbar"><span style="width:${(p.step / (p.steps + 1)) * 100}%"></span></span>` : "";
+  const when = p.expected_at ? ` · ${p.late ? `<b class="danger-text">running late</b> (was due ${esc(p.expected_at)})` : `expected ${esc(p.expected_at)}`}` : p.pace_days ? ` · usually every ~${p.pace_days} days` : "";
+  return `<div class="progress-line small">Next: ep ${p.next_episode} · ${esc(p.stage_label)}${p.step ? ` (${p.step} of ${p.steps})` : ""}${when} ${bar}</div>`;
+}
+
 export async function renderTranslations(id, s) {
   const tr = await api(`/api/series/${id}/translations`);
   const box = $("translations");
@@ -11,7 +19,10 @@ export async function renderTranslations(id, s) {
   const free = tr.languages.filter((l) => !l.claim && !l.call);
   box.innerHTML = `
     ${rows.length ? `<ul class="list">${rows.map((l) => `<li><div class="item"><b>${esc(l.name)}</b>
-        <div class="muted">${l.claim ? `${esc(l.claim.holder)}${l.claim.status ? ` · <span class="badge cl-${l.claim.status}">${l.claim.status}${l.claim.status === "trial" ? ` · ${l.claim.trial_left} left` : ""}</span>` : ""}` : "No crew yet"} · ${l.approved} ep${l.approved === 1 ? "" : "s"} published</div></div>
+        <div class="muted">${l.claim ? `${esc(l.claim.holder)}${l.claim.status ? ` · <span class="badge cl-${l.claim.status}">${l.claim.status}${l.claim.status === "trial" ? ` · ${l.claim.trial_left} left` : ""}</span>` : ""}` : "No crew yet"} · ${l.approved} ep${l.approved === 1 ? "" : "s"} published</div>
+        ${l.progress ? progressLine(l.progress) : ""}
+        ${l.claim && l.claim.is_member ? `<div class="row schedule"><span class="muted small">We release every</span><input type="number" min="0" max="60" value="${l.progress?.every_days || ""}" data-sched="${l.claim.id}" placeholder="–"><span class="muted small">days</span><button class="btn ghost small" data-sched-save="${l.claim.id}">Save</button></div>` : ""}
+        </div>
         <span class="row">${l.call ? `<a class="btn ghost small" href="#/call/${l.call.id}">${tr.is_creator ? "View bids" : "Bid"}</a>` : ""}
         ${l.claim && tr.is_creator && l.claim.status !== "probation" ? `<button class="btn ghost small" data-cstatus="${l.claim.id}|probation">Probation</button>` : ""}
         ${l.claim && tr.is_creator && l.claim.status === "probation" ? `<button class="btn ghost small" data-cstatus="${l.claim.id}|active">Lift probation</button>` : ""}
@@ -31,6 +42,11 @@ export async function renderTranslations(id, s) {
         <label>What you're looking for</label><textarea name="description" rows="2" placeholder="Tone, schedule, anything bidders should know"></textarea>
         <div style="margin-top:12px"><button class="btn small">Open call</button></div>
       </form></details>` : ""}`;
+  document.querySelectorAll("[data-sched-save]").forEach((b) => (b.onclick = act(async () => {
+    const v = document.querySelector(`[data-sched="${b.dataset.schedSave}"]`).value;
+    await api(`/api/claims/${b.dataset.schedSave}/schedule`, { method: "POST", body: { every_days: +v || 0 } });
+    toast(+v ? `Readers will see a release every ${+v} days` : "Schedule removed"); refresh();
+  })));
   document.querySelectorAll("[data-cstatus]").forEach((b) => (b.onclick = act(async () => {
     const [cid, status] = b.dataset.cstatus.split("|");
     if (status === "released" && !confirm("Release this crew? The language opens up again.")) return;

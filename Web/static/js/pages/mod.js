@@ -7,7 +7,7 @@ export async function mod(params) {
   if (needLogin()) return;
   const me = (await api("/api/me")).user;
   const q = params.get("q") || "";
-  const [users, logs, cl] = await Promise.all([api(`/api/mod/users?q=${encodeURIComponent(q)}`), api("/api/mod/logs"), api("/api/mod/claims")]);
+  const [users, logs, cl, checks] = await Promise.all([api(`/api/mod/users?q=${encodeURIComponent(q)}`), api("/api/mod/logs"), api("/api/mod/claims"), api("/api/mod/checks")]);
   const isAdmin = me.site_role === "admin";
   const statuses = ["active", "suspended", ...(isAdmin ? ["banned"] : [])];
   render(`
@@ -36,6 +36,10 @@ export async function mod(params) {
         ${c.status_note ? `<div class="muted">Note: ${esc(c.status_note)}</div>` : ""}
         ${c.reports.map((r) => `<div class="report"><span><b>@${esc(r.username)}</b> ${esc(r.body)}</span><button class="btn ghost small" data-resolve="${r.id}">Resolve</button></div>`).join("")}
       </div>`).join("") || `<div class="card muted">No claims yet.</div>`}</div>
+    <h2 style="margin-top:22px">Automatic checks: track record</h2>
+    <div class="card"><ul class="list">${checks.map((c) => `<li><div class="item"><b>${esc(c.title)}</b> <span class="badge">${c.demoted ? "demoted to warning" : c.severity}</span>
+      <div class="muted small">${c.verdicts ? `${c.verdicts - c.false_alarms} of ${c.verdicts} confirmed · ${Math.round((c.false_alarm_rate || 0) * 100)}% false alarms` : "no verdicts yet"}</div></div></li>`).join("")}</ul>
+      <div class="muted small" style="margin-top:8px">A check with 30%+ false alarms over 10+ verdicts stops blocking submissions until it's improved.</div></div>
     <h2 style="margin-top:22px">Recent activity</h2>
     <div class="card log">${logs.map((l) => `<div><span class="muted">${esc(l.created_at)}</span> <b>${esc(l.event_type)}</b> ${esc(l.username || "—")} <span class="muted">${esc(l.details)}</span></div>`).join("")}</div>`);
   $("us").onsubmit = (ev) => { ev.preventDefault(); location.hash = `#/mod?q=${encodeURIComponent(ev.target.q.value)}`; };

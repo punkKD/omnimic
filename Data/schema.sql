@@ -128,6 +128,8 @@ CREATE TABLE IF NOT EXISTS translations (
     review_note   TEXT    DEFAULT '',
     created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
     reviewed_at   TEXT,
+    blocks_saved_at TEXT,                                   -- last edit of the text boxes
+    checks_run_at   TEXT,                                   -- last automatic check run
     UNIQUE (episode_id, lang, translator_id)
 );
 
@@ -187,6 +189,7 @@ CREATE TABLE IF NOT EXISTS claims (
     status      TEXT    NOT NULL DEFAULT 'trial'
                 CHECK (status IN ('trial','active','probation','released','revoked')),
     trial_left  INTEGER NOT NULL DEFAULT 3,         -- approved episodes needed to leave trial
+    release_every_days INTEGER,                    -- the crew's promised pace (NULL = no promise)
     status_note TEXT    DEFAULT '',
     created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
@@ -242,6 +245,41 @@ CREATE TABLE IF NOT EXISTS translation_blocks (
     x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,
     text           TEXT    NOT NULL,
     font_size      REAL    NOT NULL DEFAULT 14
+);
+
+-- ---------- Automatic checks (evidence first) ----------
+-- Each finding keeps its evidence (measurements, the box, what matched) so a person can
+-- confirm it or mark it a false alarm. fingerprint identifies "the same problem" across re-runs,
+-- so a dismissed false alarm doesn't come back.
+CREATE TABLE IF NOT EXISTS check_flags (
+    id             INTEGER PRIMARY KEY,
+    translation_id INTEGER NOT NULL REFERENCES translations(id) ON DELETE CASCADE,
+    check_code     TEXT    NOT NULL,
+    fingerprint    TEXT    NOT NULL,
+    severity       TEXT    NOT NULL CHECK (severity IN ('error','warning')),
+    page_id        INTEGER REFERENCES pages(id) ON DELETE CASCADE,
+    message        TEXT    NOT NULL,
+    evidence       TEXT    NOT NULL DEFAULT '{}',   -- JSON
+    status         TEXT    NOT NULL DEFAULT 'open'
+                   CHECK (status IN ('open','confirmed','false_alarm','fixed')),
+    verdict_by     INTEGER REFERENCES users(id),
+    verdict_note   TEXT    DEFAULT '',
+    created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+    resolved_at    TEXT,
+    UNIQUE (translation_id, fingerprint)
+);
+
+-- Agreed names and terms per series + language, e.g. Aria -> 艾莉亚 (not 艾丽娅).
+CREATE TABLE IF NOT EXISTS glossary_terms (
+    id             INTEGER PRIMARY KEY,
+    series_id      INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    lang           TEXT    NOT NULL REFERENCES languages(code),
+    source_term    TEXT    NOT NULL,
+    translation    TEXT    NOT NULL,
+    wrong_variants TEXT    NOT NULL DEFAULT '',   -- comma list of spellings to flag
+    created_by     INTEGER REFERENCES users(id),
+    created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (series_id, lang, source_term)
 );
 
 -- ---------- Reader activity ----------

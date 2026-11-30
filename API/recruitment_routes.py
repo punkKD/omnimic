@@ -68,3 +68,9 @@ def set_claim_status(clid):
 @login_required
 def report_claim(clid):
     return jsonify(services().claims.report(current_actor(), clid, body().get("body")))
+
+
+@bp.post("/claims/<int:clid>/schedule")
+@login_required
+def set_schedule(clid):
+    return jsonify(services().claims.set_schedule(current_actor(), clid, body().get("every_days")))

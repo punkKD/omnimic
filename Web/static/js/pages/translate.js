@@ -2,6 +2,9 @@
 import { STAGE_INFO } from "../core/constants.js";
 import { esc, langName, $, toast, act, on, render, refresh } from "../core/ui.js";
 import { api, needLogin } from "../core/api.js";
+import { state } from "../core/state.js";
+import { measureBlocks, renderChecks, runChecks } from "../components/check_panel.js";
+import { renderGlossary } from "../components/glossary_panel.js";
 
 export async function translate(params, id) {
   if (needLogin()) return;
@@ -30,7 +33,7 @@ export async function translate(params, id) {
   else if (t.status === "approved") panel = `<span class="muted">Approved — readers can choose ${esc(langName(t.lang))} now.</span> <a href="#/read/${t.episode_id}?lang=${t.lang}">Read it</a>`;
   else if (!t.can_work) panel = `<span class="muted">It's ${esc(t.tasks[curIdx].assignee_name || "someone else")}'s turn (${STAGE_INFO[t.stage].label}).</span>`;
   else if (t.stage === "clean") panel = `<span class="muted">${t.pages.filter((p) => p.cleaned_url).length}/${t.pages.length} pages cleaned</span><div class="row"><button class="btn ghost" id="skip">Skip cleaning</button><button class="btn" id="advance">Cleaning done</button></div>`;
-  else if (blockStage) panel = `<span class="muted" id="count"></span><div class="row"><button class="btn ghost" id="save">Save</button><button class="btn" id="advance">${STAGE_INFO[t.stage].label} done →</button></div>`;
+  else if (blockStage) panel = `<span class="muted" id="count"></span><div class="row"><button class="btn ghost" id="save">Save &amp; check</button><button class="btn" id="advance">${STAGE_INFO[t.stage].label} done →</button></div>`;
   else if (t.stage === "qc") panel = `<div class="row"><select id="backTo" style="width:auto">${t.stages.slice(0, curIdx).map((s) => `<option value="${s}">${STAGE_INFO[s].label}</option>`).join("")}</select><button class="btn ghost" id="sendBack">Send back</button></div><button class="btn" id="advance">Pass QC &amp; submit</button>`;
 
   render(`
@@ -46,6 +49,8 @@ export async function translate(params, id) {
         ${open && t.can_work && t.stage === "clean" ? `<label class="clean-upload">${p.cleaned_url ? "✓ Cleaned — replace" : "Upload cleaned page"}<input type="file" accept="image/*" data-clean="${p.id}" hidden></label>` : ""}
       </div>`).join("")}
     </div>
+    <details class="card" id="glossary" style="margin-top:16px"></details>
+    <div class="card" id="checks" style="margin-top:16px"></div>
     <div class="sticky-actions"><div class="card row spread">${panel}</div></div>`);
 
   document.querySelector(".step.current")?.scrollIntoView({ inline: "center", block: "nearest" });
@@ -119,11 +124,31 @@ export async function translate(params, id) {
     });
   }
   const save = () => api(`/api/translations/${id}/blocks`, { method: "PUT", body: { blocks } });
-  on("save", async () => { const r = await save(); toast(`Saved ${r.saved} box${r.saved === 1 ? "" : "es"}`); });
+  // Measurements need the saved boxes (with ids), so they're taken from a fresh copy.
+  const getMeasurements = async () => {
+    const fresh = await api(`/api/translations/${id}`);
+    return measureBlocks(fresh.blocks, fresh.pages);
+  };
+  const canRun = (open && t.can_work) || t.is_creator;
+  on("save", async () => {
+    const r = await save();
+    const report = await runChecks(t, getMeasurements);
+    await renderChecks(t, { canRun, getMeasurements });
+    toast(`Saved ${r.saved} box${r.saved === 1 ? "" : "es"}${report.blocking ? ` · ${report.blocking} check${report.blocking === 1 ? "" : "s"} to look at` : " · checks passed"}`);
+  });
   on("advance", async () => {
     if (editing) await save();
     const r = await api(`/api/translations/${id}/advance`, { method: "POST", body: {} });
     toast(r.status === "submitted" ? (t.is_sample ? "Sample finished" : "Submitted to the creator") : `On to ${STAGE_INFO[r.stage].label}`); refresh();
+  });
+  const inCrew = t.crew.some((u) => u.username === state.username);
+  renderGlossary(t.series_id, t.lang, { canEdit: inCrew || t.is_creator });
+  // At QC the checks run by themselves if the text changed since the last run.
+  renderChecks(t, { canRun, getMeasurements }).then(async (report) => {
+    if (report && report.stale && open && t.can_work && t.stage === "qc") {
+      await runChecks(t, getMeasurements);
+      renderChecks(t, { canRun, getMeasurements });
+    }
   });
   on("skip", async () => { await api(`/api/translations/${id}/advance`, { method: "POST", body: { skip: true } }); refresh(); });
   on("sendBack", async () => {
