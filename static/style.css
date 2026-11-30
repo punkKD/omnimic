@@ -172,3 +172,31 @@ label { display: block; font-size: .82rem; color: var(--stone-300); margin: 14px
 .comment b { color: var(--lav-300); font-weight: 600; }
 .fade-in { animation: fade .25s ease; }
 @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* ---------- pipeline, teams, moderation ---------- */
+.badge.st-completed { background: rgba(159, 216, 181, .15); color: var(--ok); }
+.badge.st-hiatus, .badge.st-dropped { background: var(--stone-600); color: var(--stone-300); }
+.badge.st-removed { background: rgba(242, 154, 154, .15); color: var(--bad); }
+.warn-card { border: 1px solid rgba(242, 207, 138, .35); color: var(--warn); padding: 12px 16px; }
+details summary { cursor: pointer; list-style: none; }
+details summary::-webkit-details-marker { display: none; }
+details[open] summary { margin-bottom: 6px; }
+select.mini { width: auto; max-width: 130px; padding: 4px 8px; font-size: .78rem; border-radius: 8px; margin-top: 4px; }
+.small { font-size: .78rem; }
+
+.stepper { display: flex; gap: 8px; overflow-x: auto; margin: 18px 0 10px; padding-bottom: 6px; scrollbar-width: none; }
+.step { flex: 0 0 auto; min-width: 118px; display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 14px; background: var(--stone-700); border: 1px solid transparent; font-size: .85rem; }
+.step .dot { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--stone-600); color: var(--stone-300); font-weight: 700; font-size: .8rem; }
+.step.done .dot { background: rgba(159, 216, 181, .2); color: var(--ok); }
+.step.current { border-color: var(--lav-500); background: rgba(168, 138, 224, .1); }
+.step.current .dot { background: var(--lav-400); color: var(--stone-900); }
+
+.clean-upload {
+  position: absolute; right: 10px; top: 10px; margin: 0; line-height: 1.2;
+  background: var(--lav-400); color: var(--stone-900); padding: 8px 14px; border-radius: 999px;
+  font-weight: 600; font-size: .8rem; cursor: pointer; box-shadow: var(--shadow);
+}
+.editor .block .sizer { position: absolute; bottom: -14px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; }
+.editor .block .sizer button { border: 0; border-radius: 8px; padding: 3px 7px; font: 700 .7rem var(--sans); background: var(--lav-400); color: var(--stone-900); cursor: pointer; }
+.log { font-size: .8rem; line-height: 1.6; max-height: 420px; overflow: auto; }
+.log > div { border-bottom: 1px solid var(--stone-600); padding: 4px 0; }

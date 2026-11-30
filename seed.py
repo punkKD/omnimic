@@ -1,9 +1,11 @@
 """Reset omnimics.db and fill it with demo data.
 
 Demo logins (password for all: omnimics)
-  aria  - creator of "Lavender Hollow"
-  kai   - translator (has an approved Chinese translation + a pending Malay one)
-  demo  - plain reader
+  aria   - creator of "Lavender Hollow" (reviews translations)
+  kai    - translator, owner of team "Lavender Scans"
+  mei    - team member; assigned the proofread stage of a Korean translation
+  demo   - reader whose preferred language is Chinese
+  admin  - site admin (moderation panel)
 """
 import os
 import random
@@ -27,6 +29,9 @@ STORY = [  # (title, [(panel lines, bubble text, zh, ms), ...])
     ]),
 ]
 FAN = [("Kai's sketch", "What if the stone could talk back?", "如果石头会回话呢？", "Kalau batu itu boleh bercakap?")]
+
+KO = {"Left is home. Right is new.": "왼쪽은 집. 오른쪽은 새로운 곳.",
+      "Fine. Just this once.": "좋아. 이번 한 번만."}  # deliberately left for mei to proofread
 
 BUBBLE = dict(x=12.0, y=8.0, w=58.0, h=16.0)  # % of page — matches the SVG below
 
@@ -89,9 +94,29 @@ def main():
         ("es", "Español")])
     pw = generate_password_hash("omnimics")
     ids = {}
-    for u, name in [("aria", "Aria Stone"), ("kai", "Kai (translator)"), ("demo", "Demo Reader")]:
-        ids[u] = c.execute("INSERT INTO users (username, password_hash, display_name) VALUES (?,?,?)",
-                           (u, pw, name)).lastrowid
+    for u, name, role, lang in [("aria", "Aria Stone", "reader", None), ("kai", "Kai", "reader", None),
+                                ("mei", "Mei Lin", "reader", None), ("demo", "Demo Reader", "reader", "zh"),
+                                ("admin", "Omnimics Admin", "admin", None)]:
+        ids[u] = c.execute("INSERT INTO users (username, email, password_hash, display_name, site_role, preferred_lang) "
+                           "VALUES (?,?,?,?,?,?)", (u, f"{u}@example.com", pw, name, role, lang)).lastrowid
+    team = c.execute("INSERT INTO teams (name, description, owner_id) VALUES (?,?,?)",
+                     ("Lavender Scans", "We translate cosy fantasy into Chinese and Korean.", ids["kai"])).lastrowid
+    c.executemany("INSERT INTO team_members (team_id, user_id, role) VALUES (?,?,?)",
+                  [(team, ids["kai"], "owner"), (team, ids["mei"], "member")])
+
+    def add_translation(eid, lang, status, stage="qc", team_id=None, assign=None):
+        """assign: {stage: username}; stages before `stage` are marked done."""
+        tid = c.execute("INSERT INTO translations (episode_id, lang, translator_id, team_id, stage, status, reviewed_at) "
+                        "VALUES (?,?,?,?,?,?, CASE WHEN ?='approved' THEN datetime('now') END)",
+                        (eid, lang, ids["kai"], team_id, stage, status, status)).lastrowid
+        finished = status != "draft"
+        for st in omni.STAGES:
+            done = finished or omni.STAGES.index(st) < omni.STAGES.index(stage)
+            who = ids[(assign or {}).get(st, "kai")]
+            c.execute("INSERT INTO translation_tasks (translation_id, stage, assignee_id, done_by, done_at, skipped) "
+                      "VALUES (?,?,?,?,?,?)", (tid, st, who, who if done else None,
+                                               "2026-11-30 12:00:00" if done else None, int(done and st == "clean")))
+        return tid
 
     sid = c.execute(
         "INSERT INTO series (creator_id, title, synopsis, genre, original_lang, cover_url) "
@@ -99,10 +124,13 @@ def main():
         (ids["aria"], "Lavender Hollow",
          "A girl finds a humming stone in an abandoned quarry, and it starts leading her somewhere.",
          "fantasy", "en", write("cover_lavender.svg", cover_svg("Lavender Hollow", 265)))).lastrowid
-    c.execute("INSERT INTO series (creator_id, title, synopsis, genre, original_lang, cover_url, status) "
+    gid = c.execute("INSERT INTO series (creator_id, title, synopsis, genre, original_lang, cover_url, status) "
               "VALUES (?,?,?,?,?,?,?)",
               (ids["aria"], "Granite Hearts", "Two rival stonemasons, one cathedral. Slow-burn romance.",
-               "romance", "en", write("cover_granite.svg", cover_svg("Granite Hearts", 330)), "hiatus"))
+               "romance", "en", write("cover_granite.svg", cover_svg("Granite Hearts", 330)), "hiatus")).lastrowid
+    c.executemany("INSERT INTO series_credits VALUES (?,?,?)",
+                  [(sid, ids["aria"], "author"), (sid, ids["aria"], "artist"),
+                   (gid, ids["aria"], "author"), (gid, ids["mei"], "artist")])
 
     for n, (ep_title, panels) in enumerate(STORY, 1):
         eid = c.execute("INSERT INTO episodes (series_id, number, title) VALUES (?,?,?)",
@@ -112,17 +140,20 @@ def main():
             url = write(f"lh_e{n}_p{i}.svg", panel_svg(cap, bub, 250 + i * 15))
             page_ids.append(c.execute("INSERT INTO pages (episode_id, position, image_url) VALUES (?,?,?)",
                                       (eid, i, url)).lastrowid)
-        # Chinese: approved for every episode. Malay: submitted (pending) for episode 1.
-        for lang, col, status in [("zh", 2, "approved"), ("ms", 3, "submitted" if n == 1 else None)]:
-            if not status:
-                continue
-            tid = c.execute("INSERT INTO translations (episode_id, lang, translator_id, status, reviewed_at) "
-                            "VALUES (?,?,?,?, CASE WHEN ?='approved' THEN datetime('now') END)",
-                            (eid, lang, ids["kai"], status, status)).lastrowid
+        # Chinese: approved (team job). Malay: waiting for review on ep 1.
+        # Korean: ep 2 is mid-pipeline at proofread, assigned to mei.
+        plan = [("zh", 2, add_translation(eid, "zh", "approved", team_id=team))]
+        if n == 1:
+            plan.append(("ms", 3, add_translation(eid, "ms", "submitted")))
+        else:
+            plan.append(("ko", None, add_translation(eid, "ko", "draft", stage="proofread", team_id=team,
+                                                     assign={"proofread": "mei", "qc": "mei"})))
+        for lang, col, tid in plan:
+            texts = [p[col] if col else KO.get(p[1], p[1]) for p in panels]
             c.executemany("INSERT INTO translation_blocks (translation_id, page_id, x, y, w, h, text, font_size) "
                           "VALUES (?,?,?,?,?,?,?,?)",
                           [(tid, pid, BUBBLE["x"] + 1, BUBBLE["y"] + 1, BUBBLE["w"] - 2, BUBBLE["h"] - 2,
-                            panels[i][col], 18) for i, pid in enumerate(page_ids)])
+                            texts[i], 18) for i, pid in enumerate(page_ids)])
 
     fan = c.execute("INSERT INTO series (creator_id, title, synopsis, genre, original_lang, cover_url, "
                     "parent_series_id) VALUES (?,?,?,?,?,?,?)",
@@ -133,12 +164,13 @@ def main():
         c.execute("INSERT INTO pages (episode_id, position, image_url) VALUES (?,?,?)",
                   (feid, i, write(f"fan_p{i}.svg", panel_svg(cap, bub, 290))))
 
+    c.execute("INSERT INTO series_credits VALUES (?,?,?)", (fan, ids["kai"], "author"))
     c.execute("INSERT INTO follows VALUES (?, ?)", (ids["demo"], sid))
     c.execute("INSERT INTO comments (episode_id, user_id, body) VALUES (1, ?, 'That glow!! Need ep 2 now')",
               (ids["demo"],))
     conn.commit()
     conn.close()
-    print(f"Seeded {omni.DB_PATH}. Logins: aria / kai / demo, password: omnimics")
+    print(f"Seeded {omni.DB_PATH}. Logins: aria / kai / mei / demo / admin, password: omnimics")
 
 
 if __name__ == "__main__":

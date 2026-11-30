@@ -1,17 +1,40 @@
 -- OmnimicsDB
 -- SQLite for now (zero cost, one file). The same design moves to Postgres later
 -- (e.g. a free Supabase/Neon tier) with only small type changes.
+--
+-- Role model (from the original Express prototype's roles list):
+--   site roles      -> users.site_role        : reader, moderator, admin
+--   series credits  -> series_credits.role    : author, artist, publisher
+--   pipeline stages -> translation_tasks.stage: clean, translate, typeset, proofread, qc
 
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS languages (
+    code TEXT PRIMARY KEY,          -- 'en', 'zh', 'ms', 'ta', 'ko', 'ja' ...
+    name TEXT NOT NULL
+);
+
 -- ---------- People ----------
 CREATE TABLE IF NOT EXISTS users (
-    id            INTEGER PRIMARY KEY,
-    username      TEXT    NOT NULL UNIQUE,
-    password_hash TEXT    NOT NULL,
-    display_name  TEXT    NOT NULL,
-    bio           TEXT    DEFAULT '',
-    created_at    TEXT    NOT NULL DEFAULT (datetime('now'))
+    id             INTEGER PRIMARY KEY,
+    username       TEXT    NOT NULL UNIQUE,
+    email          TEXT    UNIQUE,                 -- optional; can log in with it
+    phone          TEXT,                           -- TEXT, not INT: keeps leading 0s / '+'
+    country_code   TEXT,                           -- e.g. '+65'
+    password_hash  TEXT    NOT NULL,
+    display_name   TEXT    NOT NULL,
+    bio            TEXT    DEFAULT '',
+    avatar_url     TEXT,
+    site_role      TEXT    NOT NULL DEFAULT 'reader'
+                   CHECK (site_role IN ('reader','moderator','admin')),
+    account_status TEXT    NOT NULL DEFAULT 'active'
+                   CHECK (account_status IN ('active','deactivated','suspended','banned')),
+    is_private     INTEGER NOT NULL DEFAULT 0,
+    preferred_lang TEXT    REFERENCES languages(code),   -- reader opens comics in this
+    timezone       TEXT    NOT NULL DEFAULT 'Asia/Singapore',
+    last_active    TEXT,
+    created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+    deactivated_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -20,27 +43,50 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS languages (
-    code TEXT PRIMARY KEY,          -- 'en', 'zh', 'ms', 'ta', 'ko', 'ja' ...
-    name TEXT NOT NULL
+-- Translation groups / studios.
+CREATE TABLE IF NOT EXISTS teams (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT    NOT NULL UNIQUE,
+    description TEXT    DEFAULT '',
+    website     TEXT,
+    owner_id    INTEGER NOT NULL REFERENCES users(id),
+    status      TEXT    NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active','deactivated','suspended')),
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS team_members (
+    team_id   INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role      TEXT    NOT NULL DEFAULT 'member' CHECK (role IN ('owner','member')),
+    joined_at TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (team_id, user_id)
 );
 
 -- ---------- Comics ----------
 -- A fan work is just a series with parent_series_id set.
 CREATE TABLE IF NOT EXISTS series (
     id                  INTEGER PRIMARY KEY,
-    creator_id          INTEGER NOT NULL REFERENCES users(id),
+    creator_id          INTEGER NOT NULL REFERENCES users(id),   -- owner of the page
     title               TEXT    NOT NULL,
     synopsis            TEXT    DEFAULT '',
     genre               TEXT    DEFAULT 'other',
     original_lang       TEXT    NOT NULL REFERENCES languages(code),
     cover_url           TEXT,
     status              TEXT    NOT NULL DEFAULT 'ongoing'
-                        CHECK (status IN ('ongoing','completed','hiatus')),
+                        CHECK (status IN ('ongoing','completed','hiatus','dropped','removed')),
     parent_series_id    INTEGER REFERENCES series(id),   -- set => fan work
     allow_fan_works     INTEGER NOT NULL DEFAULT 1,      -- creator opt-in
     accept_translations INTEGER NOT NULL DEFAULT 1,      -- creator opt-in
     created_at          TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Who made it: lets one series credit a writer, an artist and a publisher.
+CREATE TABLE IF NOT EXISTS series_credits (
+    series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role      TEXT    NOT NULL CHECK (role IN ('author','artist','publisher')),
+    PRIMARY KEY (series_id, user_id, role)
 );
 
 CREATE TABLE IF NOT EXISTS episodes (
@@ -61,22 +107,46 @@ CREATE TABLE IF NOT EXISTS pages (
     UNIQUE (episode_id, position)
 );
 
--- ---------- Translation (the middleman model) ----------
--- Translators never re-upload art. They place text blocks over the
--- original panels. The series creator approves before readers see it.
+-- ---------- Translation pipeline (the middleman model) ----------
+-- clean -> translate -> typeset -> proofread -> qc -> creator review
+-- Translators never re-upload art for text: they place text blocks over the
+-- panels. Cleaners MAY upload text-free versions of pages (optional stage).
 CREATE TABLE IF NOT EXISTS translations (
     id            INTEGER PRIMARY KEY,
     episode_id    INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
     lang          TEXT    NOT NULL REFERENCES languages(code),
-    translator_id INTEGER NOT NULL REFERENCES users(id),
+    translator_id INTEGER NOT NULL REFERENCES users(id),   -- whoever started it (lead)
+    team_id       INTEGER REFERENCES teams(id),            -- optional group credit
     source        TEXT    NOT NULL DEFAULT 'human'
                   CHECK (source IN ('human','machine','machine+human')),
+    stage         TEXT    NOT NULL DEFAULT 'clean'
+                  CHECK (stage IN ('clean','translate','typeset','proofread','qc')),
     status        TEXT    NOT NULL DEFAULT 'draft'
                   CHECK (status IN ('draft','submitted','approved','rejected')),
     review_note   TEXT    DEFAULT '',
     created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
     reviewed_at   TEXT,
     UNIQUE (episode_id, lang, translator_id)
+);
+
+-- One row per stage: who is assigned, who finished it, when.
+CREATE TABLE IF NOT EXISTS translation_tasks (
+    translation_id INTEGER NOT NULL REFERENCES translations(id) ON DELETE CASCADE,
+    stage          TEXT    NOT NULL
+                   CHECK (stage IN ('clean','translate','typeset','proofread','qc')),
+    assignee_id    INTEGER REFERENCES users(id),
+    done_by        INTEGER REFERENCES users(id),
+    done_at        TEXT,
+    skipped        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (translation_id, stage)
+);
+
+-- Cleaned (text-removed) version of a page, used only with this translation.
+CREATE TABLE IF NOT EXISTS translation_pages (
+    translation_id INTEGER NOT NULL REFERENCES translations(id) ON DELETE CASCADE,
+    page_id        INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    image_url      TEXT    NOT NULL,
+    PRIMARY KEY (translation_id, page_id)
 );
 
 -- Box positions are percentages of the page image, so they survive resizing.
@@ -118,6 +188,17 @@ CREATE TABLE IF NOT EXISTS reading_progress (
     PRIMARY KEY (user_id, series_id)
 );
 
+-- ---------- Activity log (audit trail for moderation + analytics) ----------
+CREATE TABLE IF NOT EXISTS logs (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    team_id    INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+    event_type TEXT    NOT NULL,      -- see LOG_EVENTS in app.py
+    details    TEXT    DEFAULT '',
+    ip_address TEXT,
+    created_at TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
 -- ---------- Later: shop (Phase 3, not used yet) ----------
 -- products(id, series_id, creator_id, name, price_cents, stock, image_url)
 -- orders(id, user_id, status, total_cents, created_at)
@@ -128,3 +209,5 @@ CREATE INDEX IF NOT EXISTS idx_pages_episode   ON pages(episode_id, position);
 CREATE INDEX IF NOT EXISTS idx_tr_episode_lang ON translations(episode_id, lang, status);
 CREATE INDEX IF NOT EXISTS idx_blocks_tr       ON translation_blocks(translation_id);
 CREATE INDEX IF NOT EXISTS idx_series_parent   ON series(parent_series_id);
+CREATE INDEX IF NOT EXISTS idx_logs_created    ON logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_users_email     ON users(email);
