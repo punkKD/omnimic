@@ -217,7 +217,7 @@ def me():
         "user": one(f"SELECT {PROFILE_COLS} FROM users WHERE id = ?", (uid,)),
         "my_series": rows(SERIES_LIST_SQL + " WHERE s.creator_id = ? OR s.id IN "
                           "(SELECT series_id FROM series_credits WHERE user_id = ?) "
-                          "ORDER BY s.created_at DESC", (uid, uid)),
+                          "ORDER BY s.created_at DESC, s.id DESC", (uid, uid)),
         "my_tasks": rows(
             "SELECT t.id, t.lang, t.stage, t.status, e.number, s.title AS series_title "
             "FROM translation_tasks k JOIN translations t ON t.id = k.translation_id "
@@ -229,7 +229,7 @@ def me():
             "tm.name AS team_name FROM translations t JOIN episodes e ON e.id = t.episode_id "
             "JOIN series s ON s.id = e.series_id LEFT JOIN teams tm ON tm.id = t.team_id "
             "WHERE t.translator_id = ? OR t.team_id IN "
-            "(SELECT team_id FROM team_members WHERE user_id = ?) ORDER BY t.created_at DESC",
+            "(SELECT team_id FROM team_members WHERE user_id = ?) ORDER BY t.created_at DESC, t.id DESC",
             (uid, uid)),
         "to_review": rows(
             "SELECT t.*, e.title AS episode_title, e.number, s.title AS series_title, "
@@ -239,11 +239,11 @@ def me():
             "WHERE s.creator_id = ? AND t.status = 'submitted' AND t.is_sample = 0", (uid,)),
         "my_claims": rows(
             "SELECT DISTINCT c.*, s.title AS series_title FROM claims c JOIN claim_members m ON m.claim_id = c.id "
-            "JOIN series s ON s.id = c.series_id WHERE m.user_id = ? ORDER BY c.created_at DESC", (uid,)),
+            "JOIN series s ON s.id = c.series_id WHERE m.user_id = ? ORDER BY c.created_at DESC, c.id DESC", (uid,)),
         "my_bids": rows(
             "SELECT b.id, b.status, b.roles, b.call_id, c.lang, s.title AS series_title FROM bids b "
             "JOIN recruitment_calls c ON c.id = b.call_id JOIN series s ON s.id = c.series_id "
-            "WHERE b.bidder_id = ? ORDER BY b.created_at DESC", (uid,)),
+            "WHERE b.bidder_id = ? ORDER BY b.created_at DESC, b.id DESC", (uid,)),
         "following": rows(SERIES_LIST_SQL + " WHERE s.id IN (SELECT series_id FROM follows "
                           "WHERE user_id = ?) AND s.status != 'removed'", (uid,)),
         "teams": rows("SELECT tm.*, m.role FROM team_members m JOIN teams tm ON tm.id = m.team_id "
@@ -372,7 +372,7 @@ def get_team(tid):
     t["translations"] = rows(
         "SELECT x.id, x.lang, x.stage, x.status, e.number, e.id AS episode_id, s.title AS series_title "
         "FROM translations x JOIN episodes e ON e.id = x.episode_id JOIN series s ON s.id = e.series_id "
-        "WHERE x.team_id = ? ORDER BY x.created_at DESC", (tid,))
+        "WHERE x.team_id = ? ORDER BY x.created_at DESC, x.id DESC", (tid,))
     u = current_user()
     t["my_role"] = team_role(tid, u["id"]) if u else None
     return jsonify(t)
@@ -448,7 +448,7 @@ def list_series():
         where.append("s.parent_series_id IS NULL")
     elif kind == "fan":
         where.append("s.parent_series_id IS NOT NULL")
-    sql = SERIES_LIST_SQL + " WHERE " + " AND ".join(where) + " ORDER BY followers DESC, s.created_at DESC"
+    sql = SERIES_LIST_SQL + " WHERE " + " AND ".join(where) + " ORDER BY followers DESC, s.created_at DESC, s.id DESC"
     return jsonify(rows(sql, params))
 
 
@@ -678,7 +678,7 @@ def toggle_like(eid):
 def list_comments(eid):
     u = current_user()
     cs = rows("SELECT c.*, u.display_name, u.username FROM comments c JOIN users u ON u.id = c.user_id "
-              "WHERE c.episode_id = ? AND u.account_status = 'active' ORDER BY c.created_at DESC", (eid,))
+              "WHERE c.episode_id = ? AND u.account_status = 'active' ORDER BY c.created_at DESC, c.id DESC", (eid,))
     for c in cs:
         c["can_delete"] = bool(u and (u["id"] == c["user_id"] or is_mod()))
     return jsonify(cs)
@@ -1060,7 +1060,7 @@ def list_calls():
         "SELECT c.*, s.title AS series_title, s.cover_url, l.name AS lang_name, "
         "(SELECT COUNT(*) FROM bids b WHERE b.call_id = c.id AND b.status = 'pending') AS bid_count "
         "FROM recruitment_calls c JOIN series s ON s.id = c.series_id JOIN languages l ON l.code = c.lang "
-        "WHERE c.status = 'open' AND s.status != 'removed' ORDER BY c.created_at DESC"))
+        "WHERE c.status = 'open' AND s.status != 'removed' ORDER BY c.created_at DESC, c.id DESC"))
 
 
 @app.get("/api/calls/<int:cid>")
@@ -1075,7 +1075,7 @@ def get_call(cid):
                          (c["series_id"],))
     bids = rows("SELECT b.*, u.username, u.display_name, t.name AS team_name FROM bids b "
                 "JOIN users u ON u.id = b.bidder_id LEFT JOIN teams t ON t.id = b.team_id "
-                "WHERE b.call_id = ? AND b.status != 'withdrawn' ORDER BY b.created_at", (cid,))
+                "WHERE b.call_id = ? AND b.status != 'withdrawn' ORDER BY b.created_at, b.id", (cid,))
     for b in bids:
         b["sample"] = one("SELECT t.id, t.lang, t.status, t.is_sample, e.number, e.id AS episode_id, s.title AS series_title "
                           "FROM translations t JOIN episodes e ON e.id = t.episode_id "
@@ -1330,7 +1330,7 @@ def mod_claims():
                "u.username AS creator_username, u.last_active AS creator_last_active FROM claims c "
                "JOIN series s ON s.id = c.series_id JOIN languages l ON l.code = c.lang "
                "JOIN users u ON u.id = s.creator_id ORDER BY CASE c.status WHEN 'probation' THEN 0 "
-               "WHEN 'trial' THEN 1 WHEN 'active' THEN 2 ELSE 3 END, c.updated_at DESC")
+               "WHEN 'trial' THEN 1 WHEN 'active' THEN 2 ELSE 3 END, c.updated_at DESC, c.id DESC")
     for c in out:
         c["holder"] = holder_name(c)
         c["members"] = claim_members(c["id"])
@@ -1340,7 +1340,7 @@ def mod_claims():
         c["days_inactive"] = days_since(last_work or c["created_at"])
         c["creator_days_inactive"] = days_since(c["creator_last_active"])
         c["reports"] = rows("SELECT r.*, u.username FROM claim_reports r JOIN users u ON u.id = r.user_id "
-                            "WHERE r.claim_id = ? AND r.resolved = 0 ORDER BY r.created_at DESC", (c["id"],))
+                            "WHERE r.claim_id = ? AND r.resolved = 0 ORDER BY r.created_at DESC, r.id DESC", (c["id"],))
     stale_calls = [c for c in rows("SELECT c.id, c.lang, c.created_at, s.id AS series_id, s.title AS series_title "
                                    "FROM recruitment_calls c JOIN series s ON s.id = c.series_id "
                                    "WHERE c.status = 'open'") if creator_inactive(c["series_id"])]
@@ -1363,7 +1363,7 @@ def mod_users():
     like = f"%{request.args.get('q', '').strip().lower()}%"
     return jsonify(rows("SELECT id, username, display_name, email, site_role, account_status, created_at, "
                         "last_active FROM users WHERE username LIKE ? OR email LIKE ? "
-                        "ORDER BY created_at DESC LIMIT 100", (like, like)))
+                        "ORDER BY created_at DESC, id DESC LIMIT 100", (like, like)))
 
 
 @app.post("/api/mod/users/<int:uid>")
