@@ -1,5 +1,11 @@
-omnimics.db
 __pycache__/
-static/uploads/*
-!static/uploads/.gitkeep
 .venv/
+.vscode/
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+# uploaded pages and generated demo images stay out of git
+Web/static/uploads/*
+!Web/static/uploads/.gitkeep

@@ -1,6 +1,6 @@
 # Omnimics UML
 
-These diagrams match `schema.sql` and `app.py` as of the translation pipeline change. The methods listed are the main API actions, not Python methods (the backend uses plain Flask routes, not classes). `Session` and the planned shop tables are left out.
+These diagrams match `Data/schema.sql` as of the translation pipeline change (claims and bidding came later). The methods listed are the main actions. Each maps to a manager method (e.g. `Translation.advance()` → `PipelineManager.advance`). `Session` and the planned shop tables are left out.
 
 ## 1. Comics and translation
 

@@ -16,8 +16,21 @@ A phone-friendly web app for reading webtoons and comics in any language. The co
 
 ```bash
 pip install -r requirements.txt
-python seed.py      # creates omnimics.db with demo comics
-python app.py       # open http://localhost:5000
+python main.py --seed   # creates omnimics.db with demo comics and logins
+python main.py          # open http://localhost:5000
+```
+
+Or with Docker (the database and uploads go on the `omnimics-data` volume):
+
+```bash
+cp .env.example .env     # OMNIMICS_SEED_DEMO=1 fills an empty database with the demo
+docker compose up --build
+```
+
+Run the tests (each test uses its own temporary copy of the demo data):
+
+```bash
+python -m unittest discover -s tests
 ```
 
 Demo logins (password `omnimics`, or log in with `<name>@example.com`):
@@ -31,18 +44,51 @@ Demo logins (password `omnimics`, or log in with `<name>@example.com`):
 | `admin` | Moderation panel: suspend/ban users, change roles, remove series, translation claims, activity log |
 | `yuki` | Freelance Japanese translator with a pending bid on Lavender Hollow → Japanese |
 
-**After changing `schema.sql`, rerun `python seed.py`.** It deletes and rebuilds `omnimics.db`. There are no migrations yet.
+**After changing `Data/schema.sql`, rerun `python main.py --seed`.** It deletes and rebuilds `omnimics.db`. There are no migrations yet.
 
 To test on your phone, keep your phone and laptop on the same Wi-Fi and open `http://<your-laptop-ip>:5000`.
 
 ## How it's built
 
-| Part | File | Notes |
-|---|---|---|
-| Database (OmnimicsDB) | `schema.sql` | users, teams, series (+ credits; fan work = `parent_series_id`), episodes, pages, translations (+ tasks, cleaned pages, text blocks), follows, likes, comments, reading_progress, logs |
-| API | `app.py` | Flask JSON API under `/api/*`, token auth, image uploads to `static/uploads/` |
-| App | `static/` | Plain JS single-page app (`app.js`), `style.css`, `manifest.json` |
-| Demo data | `seed.py` | Generates SVG comic pages, an approved Chinese translation and a pending Malay one |
+The layout follows the same pattern as our Smart Grocer project: one folder per area, a Manager class in each, an abstract storage class with a SQLite implementation, and `main.py` creating every object once and wiring them together.
+
+```
+main.py                      creates the managers, the Flask app and its routes; --seed resets the demo data
+Core/                        settings (paths from env vars), Actor (who's logged in), OmnimicsError
+Data/
+  DataStorage.py             abstract storage interface (execute / query_all / query_one / commit ...)
+  DBStorage.py               SQLite implementation (one connection per web request)
+  schema.sql                 OmnimicsDB tables
+  seed_data.py               demo comics, crews, a call with bids, ratings
+Accounts/account_manager.py  sign-up, log-in, sessions, settings, profiles, the "Me" dashboard
+Teams/team_manager.py        translation teams and members
+Comics/
+  series_manager.py          series, credits, follows, episode uploads
+  reader_manager.py          the reader: pages in your language, likes, comments
+  upload_storage.py          saves uploaded images
+  series_queries.py          shared series SQL + who can see a removed series
+Translation/
+  stages.py                  clean -> translate -> typeset -> proofread -> qc
+  pipeline_manager.py        starting, editing, assigning, advancing, sending back, creator review
+Recruitment/
+  claim_manager.py           who holds each language, trials, probation, concerns
+  bidding_manager.py         recruitment calls, samples, bids, awarding
+  rating_manager.py          end-of-chapter ratings and the Bayesian score
+Moderation/
+  activity_log.py            the logs table (every event name listed in one place)
+  moderation_manager.py      account status, roles, removing series, claim health
+API/                         Flask blueprints: read the request, call a manager, return JSON
+Web/static/
+  index.html, css/style.css, manifest.json, icon.svg
+  js/main.js                 the router
+  js/core/                   state, API calls + login, UI helpers, constants
+  js/components/             pieces shared by screens (the Translations panel)
+  js/pages/                  one file per screen
+tests/                       unittest suite (43 tests)
+Dockerfile, compose.yaml, .env.example
+```
+
+**Rules of thumb:** managers never touch Flask's `request`. They get an `Actor` (or `None` for a guest) plus plain values, and raise `OmnimicsError(message, status)` when something isn't allowed. The API turns that into `{"error": ...}` and rolls back anything half-written. The frontend has no build step: the browser loads the `js/` files directly as ES modules.
 
 **Why translations are stored as text boxes rather than re-drawn images:** a translation is a small set of rows (`x, y, w, h, text`, positioned as % of the page), so storing one costs almost nothing. Fixing a typo doesn't mean re-uploading art, and the creator's original files stay untouched. Machine translation can fill these same boxes later.
 
@@ -91,6 +137,7 @@ Creator opens a call (language, teams/individuals) → crews bid with a sample +
 - [x] Translation pipeline with stage assignment, teams, series credits
 - [x] Moderation (account status, site roles, removed series), activity logs
 - [x] Claims, recruitment calls, bids with samples, trial claims, end-of-chapter ratings (moderators only)
+- [x] Project reorganised into per-area managers, with tests and Docker
 - [x] Settings: email/phone login, preferred reading language, private profile, password change, deactivate
 
 **Phase 2: Make it real**
@@ -100,7 +147,7 @@ Creator opens a call (language, teams/individuals) → crews bid with a sample +
 - [ ] Notifications for new episodes, translation approvals and rejections
 - [ ] Reports from readers, blocking users
 - [ ] Moving or resizing text boxes without redrawing
-- [ ] Database migrations (so `seed.py` isn't the only way to change the schema)
+- [ ] Database migrations (so `main.py --seed` isn't the only way to change the schema)
 - [ ] Image compression and resizing on upload
 
 **Phase 3: Grow**

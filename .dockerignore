@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+!.env.example
+__pycache__/
+*.db
+*.db-*
+Web/static/uploads/*
+!Web/static/uploads/.gitkeep
+.vscode/
+.venv/

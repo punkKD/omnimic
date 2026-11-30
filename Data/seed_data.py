@@ -1,4 +1,6 @@
-"""Reset omnimics.db and fill it with demo data.
+"""Reset the database and fill it with demo comics, crews, a call with bids, and ratings.
+
+Run with:  python main.py --seed     (or: python -m Data.seed_data)
 
 Demo logins (password for all: omnimics)
   aria   - creator of "Lavender Hollow" (reviews translations)
@@ -10,12 +12,13 @@ Demo logins (password for all: omnimics)
 """
 import os
 import random
+import sqlite3
 
 from werkzeug.security import generate_password_hash
 
-import app as omni
-
-UP = omni.UPLOADS
+from Core.settings import Settings
+from Data.DBStorage import DBStorage
+from Translation.stages import STAGES
 W, H = 800, 1100
 
 STORY = [  # (title, [(panel lines, bubble text, zh, ms), ...])
@@ -79,17 +82,24 @@ def cover_svg(title, hue):
 </svg>'''
 
 
+UPLOAD_DIR = None   # set by seed_database()
+
+
 def write(name, svg):
-    os.makedirs(UP, exist_ok=True)
-    with open(os.path.join(UP, name), "w", encoding="utf-8") as f:
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    with open(os.path.join(UPLOAD_DIR, name), "w", encoding="utf-8") as f:
         f.write(svg)
     return f"/static/uploads/{name}"
 
 
-def main():
-    if os.path.exists(omni.DB_PATH):
-        os.remove(omni.DB_PATH)
-    conn = omni.init_db()
+def seed_database(settings: Settings | None = None, verbose: bool = True) -> None:
+    global UPLOAD_DIR
+    settings = settings or Settings.from_env()
+    UPLOAD_DIR = settings.upload_dir
+    if os.path.exists(settings.db_path):
+        os.remove(settings.db_path)
+    DBStorage(settings.db_path, settings.schema_path).create_schema()
+    conn = sqlite3.connect(settings.db_path)
     conn.execute("PRAGMA foreign_keys = ON")
     c = conn.cursor()
     c.executemany("INSERT INTO languages VALUES (?, ?)", [
@@ -101,8 +111,8 @@ def main():
     for u, name, role, lang in [("aria", "Aria Stone", "reader", None), ("kai", "Kai", "reader", None),
                                 ("mei", "Mei Lin", "reader", None), ("demo", "Demo Reader", "reader", "zh"),
                                 ("admin", "Omnimics Admin", "admin", None), ("yuki", "Yuki Tanaka", "reader", "ja")]:
-        ids[u] = c.execute("INSERT INTO users (username, email, password_hash, display_name, site_role, preferred_lang) "
-                           "VALUES (?,?,?,?,?,?)", (u, f"{u}@example.com", pw, name, role, lang)).lastrowid
+        ids[u] = c.execute("INSERT INTO users (username, email, password_hash, display_name, site_role, preferred_lang, "
+                           "last_active) VALUES (?,?,?,?,?,?, datetime('now'))", (u, f"{u}@example.com", pw, name, role, lang)).lastrowid
     team = c.execute("INSERT INTO teams (name, description, owner_id) VALUES (?,?,?)",
                      ("Lavender Scans", "We translate cosy fantasy into Chinese and Korean.", ids["kai"])).lastrowid
     c.executemany("INSERT INTO team_members (team_id, user_id, role) VALUES (?,?,?)",
@@ -123,8 +133,8 @@ def main():
                         "VALUES (?,?,?,?,?,?,?,?, CASE WHEN ?='approved' THEN datetime('now') END)",
                         (eid, lang, ids[translator], team_id, claim, is_sample, stage, status, status)).lastrowid
         finished = status != "draft"
-        for st in omni.STAGES:
-            done = finished or omni.STAGES.index(st) < omni.STAGES.index(stage)
+        for st in STAGES:
+            done = finished or STAGES.index(st) < STAGES.index(stage)
             who = ids[(assign or {}).get(st, translator)]
             c.execute("INSERT INTO translation_tasks (translation_id, stage, assignee_id, done_by, done_at, skipped) "
                       "VALUES (?,?,?,?,?,?)", (tid, st, who, who if done else None,
@@ -203,7 +213,7 @@ def main():
                                          "Native Japanese speaker, 3 years of fan translation.", "SGD 20 / episode",
                                          ja_sample, "Episode 1, as requested."))
     c.execute("INSERT INTO bids (call_id, bidder_id, team_id, roles, message, rate, sample_translation_id, sample_note) "
-              "VALUES (?,?,?,?,?,?,?,?)", (call, ids["kai"], team, ",".join(omni.STAGES),
+              "VALUES (?,?,?,?,?,?,?,?)", (call, ids["kai"], team, ",".join(STAGES),
                                            "We already do your Chinese edition.", "SGD 45 / episode",
                                            zh_ep1, "Our approved Chinese ep 1 (we're adding a JP member)."))
 
@@ -216,8 +226,9 @@ def main():
               (ids["demo"],))
     conn.commit()
     conn.close()
-    print(f"Seeded {omni.DB_PATH}. Logins: aria / kai / mei / demo / admin / yuki, password: omnimics")
+    if verbose:
+        print(f"Seeded {settings.db_path}. Logins: aria / kai / mei / demo / admin / yuki, password: omnimics")
 
 
 if __name__ == "__main__":
-    main()
+    seed_database()
