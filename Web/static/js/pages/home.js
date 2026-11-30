@@ -4,7 +4,7 @@ import { esc, $, on, render, tile } from "../core/ui.js";
 import { api } from "../core/api.js";
 
 export async function home(params) {
-  const kind = params.get("kind") || "original";
+  const kind = params.get("kind") || "all";
   const genre = params.get("genre") || "";
   const q = params.get("q") || "";
   const list = await api(`/api/series?kind=${kind}&genre=${encodeURIComponent(genre)}&q=${encodeURIComponent(q)}`);
@@ -14,9 +14,9 @@ export async function home(params) {
     <p class="muted">Read originals, or the community's translations and fan works.</p>
     <form id="search"><input name="q" placeholder="Search titles…" value="${esc(q)}"></form>
     <div class="chips" style="margin-top:12px">
+      <a class="chip ${kind === "all" ? "on" : ""}" href="${link("all", genre)}">All</a>
       <a class="chip ${kind === "original" ? "on" : ""}" href="${link("original", genre)}">Originals</a>
       <a class="chip ${kind === "fan" ? "on" : ""}" href="${link("fan", genre)}">Fan works</a>
-      <a class="chip ${kind === "all" ? "on" : ""}" href="${link("all", genre)}">All</a>
       <a class="chip" href="#/teams">Translation teams</a>
       <a class="chip" href="#/calls">Translators wanted</a>
     </div>
