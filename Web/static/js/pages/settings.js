@@ -1,7 +1,7 @@
 // Profile, reading and account settings
 import { state } from "../core/state.js";
 import { esc, $, toast, act, on, render } from "../core/ui.js";
-import { api, setAuth, needLogin } from "../core/api.js";
+import { api, setAuth, needLogin, logout } from "../core/api.js";
 
 export async function settings() {
   if (needLogin()) return;
@@ -52,5 +52,5 @@ export async function settings() {
     if (!confirm("Deactivate your account?")) return;
     await api("/api/me/deactivate", { method: "POST" }); setAuth(null, null); location.hash = "#/";
   });
-  on("logout", async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); setAuth(null, null); location.hash = "#/"; });
+  on("logout", logout);
 }
