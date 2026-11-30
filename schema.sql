@@ -117,6 +117,8 @@ CREATE TABLE IF NOT EXISTS translations (
     lang          TEXT    NOT NULL REFERENCES languages(code),
     translator_id INTEGER NOT NULL REFERENCES users(id),   -- whoever started it (lead)
     team_id       INTEGER REFERENCES teams(id),            -- optional group credit
+    claim_id      INTEGER REFERENCES claims(id),           -- set for real (non-sample) work
+    is_sample     INTEGER NOT NULL DEFAULT 0,              -- bid sample: never shown to readers
     source        TEXT    NOT NULL DEFAULT 'human'
                   CHECK (source IN ('human','machine','machine+human')),
     stage         TEXT    NOT NULL DEFAULT 'clean'
@@ -139,6 +141,89 @@ CREATE TABLE IF NOT EXISTS translation_tasks (
     done_at        TEXT,
     skipped        INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (translation_id, stage)
+);
+
+-- ---------- Claims & bidding ----------
+-- A claim gives one crew the exclusive right to translate a series into one language.
+-- Claims are won through bidding: the creator opens a recruitment call, crews bid with samples,
+-- the creator awards it. Winners start on a trial (3 approved episodes), then become active.
+CREATE TABLE IF NOT EXISTS recruitment_calls (
+    id                INTEGER PRIMARY KEY,
+    series_id         INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    lang              TEXT    NOT NULL REFERENCES languages(code),
+    mode              TEXT    NOT NULL DEFAULT 'either'
+                      CHECK (mode IN ('team','individuals','either')),
+    sample_episode_id INTEGER REFERENCES episodes(id),   -- suggested shared sample (optional)
+    description       TEXT    DEFAULT '',
+    status            TEXT    NOT NULL DEFAULT 'open'
+                      CHECK (status IN ('open','awarded','cancelled')),
+    created_by        INTEGER NOT NULL REFERENCES users(id),
+    created_at        TEXT    NOT NULL DEFAULT (datetime('now')),
+    closes_at         TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_call ON recruitment_calls(series_id, lang) WHERE status = 'open';
+
+CREATE TABLE IF NOT EXISTS bids (
+    id                    INTEGER PRIMARY KEY,
+    call_id               INTEGER NOT NULL REFERENCES recruitment_calls(id) ON DELETE CASCADE,
+    bidder_id             INTEGER NOT NULL REFERENCES users(id),
+    team_id               INTEGER REFERENCES teams(id),   -- set => team bid (covers every stage)
+    roles                 TEXT    NOT NULL,                -- comma list of stages offered
+    message               TEXT    DEFAULT '',
+    rate                  TEXT    DEFAULT '',              -- free text, e.g. 'SGD 25 / episode'
+    sample_translation_id INTEGER REFERENCES translations(id),
+    sample_note           TEXT    DEFAULT '',              -- what the sample is / why it was chosen
+    status                TEXT    NOT NULL DEFAULT 'pending'
+                          CHECK (status IN ('pending','won','lost','withdrawn')),
+    created_at            TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS claims (
+    id          INTEGER PRIMARY KEY,
+    series_id   INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    lang        TEXT    NOT NULL REFERENCES languages(code),
+    team_id     INTEGER REFERENCES teams(id),       -- NULL => crew of individuals
+    call_id     INTEGER REFERENCES recruitment_calls(id),
+    status      TEXT    NOT NULL DEFAULT 'trial'
+                CHECK (status IN ('trial','active','probation','released','revoked')),
+    trial_left  INTEGER NOT NULL DEFAULT 3,         -- approved episodes needed to leave trial
+    status_note TEXT    DEFAULT '',
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+-- At most one live claim per series + language.
+CREATE UNIQUE INDEX IF NOT EXISTS one_live_claim ON claims(series_id, lang)
+    WHERE status IN ('trial','active','probation');
+
+-- Who is on the crew, and for which stage ('all' = any stage).
+CREATE TABLE IF NOT EXISTS claim_members (
+    claim_id INTEGER NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    stage    TEXT    NOT NULL DEFAULT 'all'
+             CHECK (stage IN ('all','clean','translate','typeset','proofread','qc')),
+    PRIMARY KEY (claim_id, user_id, stage)
+);
+
+-- Anyone can raise a concern about a claim; moderators act on it.
+CREATE TABLE IF NOT EXISTS claim_reports (
+    id         INTEGER PRIMARY KEY,
+    claim_id   INTEGER NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body       TEXT    NOT NULL,
+    resolved   INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- End-of-chapter translation ratings. Hidden from the public: moderators see aggregates.
+-- is_crew marks votes from people who worked on it; they are recorded but excluded from scores.
+CREATE TABLE IF NOT EXISTS translation_ratings (
+    translation_id INTEGER NOT NULL REFERENCES translations(id) ON DELETE CASCADE,
+    user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    stars          INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+    tags           TEXT    DEFAULT '',   -- comma list: confusing,typos,unnatural,hard_to_read
+    is_crew        INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (translation_id, user_id)
 );
 
 -- Cleaned (text-removed) version of a page, used only with this translation.

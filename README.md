@@ -28,7 +28,8 @@ Demo logins (password `omnimics`, or log in with `<name>@example.com`):
 | `kai` | Owner of team "Lavender Scans": assigns pipeline stages, adds members |
 | `mei` | Team member: the Korean translation is at Proofread and assigned to her |
 | `demo` | Reader whose preferred language is Chinese, so episodes open in Chinese |
-| `admin` | Moderation panel: suspend/ban users, change roles, remove series, activity log |
+| `admin` | Moderation panel: suspend/ban users, change roles, remove series, translation claims, activity log |
+| `yuki` | Freelance Japanese translator with a pending bid on Lavender Hollow → Japanese |
 
 **After changing `schema.sql`, rerun `python seed.py`.** It deletes and rebuilds `omnimics.db`. There are no migrations yet.
 
@@ -65,6 +66,16 @@ clean (optional, skippable) → translate → typeset → proofread → QC → c
 - **QC**: preview it the way a reader would, then pass and submit it, or send it back to an earlier stage.
 - **Creator review**: approve it, which makes it live, or send it back to Proofread with a note.
 
+### Claims and bidding
+```
+Creator opens a call (language, teams/individuals) → crews bid with a sample + rate
+→ creator awards (moderators if the creator is inactive 30+ days) → claim on trial
+→ 3 approved episodes → active   (probation / release / revoke if quality slips)
+```
+- One crew per series and language. Nobody else can start that language.
+- Samples: made for the call (readers never see them) or past approved work.
+- Readers rate each translated chapter at the end (1–5 + tags). Only moderators see the results. Crew votes are recorded but not counted.
+
 ### Series status
 `ongoing`, `completed`, `hiatus` and `dropped` are set by the creator. `removed` is set by a moderator and hides the series from everyone except its creator and moderators.
 
@@ -79,6 +90,7 @@ clean (optional, skippable) → translate → typeset → proofread → QC → c
 - [x] Faint per-reader watermark
 - [x] Translation pipeline with stage assignment, teams, series credits
 - [x] Moderation (account status, site roles, removed series), activity logs
+- [x] Claims, recruitment calls, bids with samples, trial claims, end-of-chapter ratings (moderators only)
 - [x] Settings: email/phone login, preferred reading language, private profile, password change, deactivate
 
 **Phase 2: Make it real**
