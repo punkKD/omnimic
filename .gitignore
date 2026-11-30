@@ -1,0 +1,5 @@
+omnimics.db
+__pycache__/
+static/uploads/*
+!static/uploads/.gitkeep
+.venv/

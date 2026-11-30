@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1920">
+  <title>Omnimics</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand"><span class="pebble"></span>Omnimics</a>
+    <div id="top-right"></div>
+  </header>
+
+  <main id="view" aria-live="polite"></main>
+
+  <nav class="tabbar">
+    <a href="#/" data-tab="home"><span>◐</span>Discover</a>
+    <a href="#/library" data-tab="library"><span>❖</span>Library</a>
+    <a href="#/create" data-tab="create"><span>＋</span>Create</a>
+    <a href="#/me" data-tab="me"><span>☾</span>Me</a>
+  </nav>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
