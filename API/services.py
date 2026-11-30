@@ -7,6 +7,7 @@ from Comics.reader_manager import ReaderManager
 from Comics.series_manager import SeriesManager
 from Data.DBStorage import DBStorage
 from Moderation.moderation_manager import ModerationManager
+from Quality.quality_manager import QualityManager
 from Recruitment.bidding_manager import BiddingManager
 from Recruitment.claim_manager import ClaimManager
 from Recruitment.rating_manager import RatingManager
@@ -27,6 +28,7 @@ class Services:
     bidding: BiddingManager
     ratings: RatingManager
     moderation: ModerationManager
+    quality: QualityManager
 
 
 def services() -> Services:

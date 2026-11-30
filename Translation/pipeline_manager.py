@@ -19,6 +19,11 @@ class PipelineManager:
         self.__uploads = uploads
         self.__claims = claims
         self.__teams = teams
+        self.__submit_gates = []   # callables(translation) that raise OmnimicsError to stop a submission
+
+    # Other managers (e.g. the automatic checks) can refuse a QC submission.
+    def add_submit_gate(self, gate) -> None:
+        self.__submit_gates.append(gate)
 
     # ---------------------------------------------------------- helpers
     # Inserts a translation and its five stage tasks. With a claim, each stage goes to the
@@ -123,6 +128,7 @@ class PipelineManager:
         t["sample_call_id"] = db.query_scalar("SELECT id FROM recruitment_calls WHERE series_id = ? AND lang = ? "
                                               "ORDER BY status = 'open' DESC, id DESC LIMIT 1",
                                               (t["series_id"], t["lang"])) if t["is_sample"] else None
+        t["is_creator"] = actor.id == t["creator_id"]
         t["stages"] = STAGES
         return t
 
@@ -158,6 +164,8 @@ class PipelineManager:
         self.__db.execute("DELETE FROM translation_blocks WHERE translation_id = ?", (tid,))
         self.__db.execute_many("INSERT INTO translation_blocks (translation_id, page_id, x, y, w, h, text, "
                                "font_size) VALUES (?,?,?,?,?,?,?,?)", clean)
+        self.__db.execute("UPDATE translations SET blocks_saved_at = strftime('%Y-%m-%d %H:%M:%f', 'now') "
+                          "WHERE id = ?", (tid,))
         self.__db.commit()
         return {"saved": len(clean)}
 
@@ -184,6 +192,9 @@ class PipelineManager:
         n_blocks = self.__db.query_scalar("SELECT COUNT(*) FROM translation_blocks WHERE translation_id = ?", (tid,))
         if t["stage"] in BLOCK_STAGES and n_blocks == 0:
             raise OmnimicsError("Add at least one text box first.")
+        if t["stage"] == "qc" and not skip:
+            for gate in self.__submit_gates:
+                gate(t)
         self.__db.execute("UPDATE translation_tasks SET done_by = ?, done_at = datetime('now'), skipped = ? "
                           "WHERE translation_id = ? AND stage = ?", (actor.id, int(skip), tid, t["stage"]))
         self.__log.record("STAGE_SKIPPED" if skip else "STAGE_DONE", f"translation {tid} {t['stage']}",

@@ -34,6 +34,7 @@ export async function call(params, id) {
         <div class="stats">
           <div><b>${esc(b.rate || "—")}</b><span>asking</span></div>
           <div><b>${b.track_record}</b><span>approved episodes on Omnimics</span></div>
+          ${b.checks && b.checks.flagged !== null ? `<div><b>${b.checks.errors || 0}</b><span>check errors on the sample</span></div>` : ""}
         </div>
         <div class="muted">${sampleLink(b)}${b.sample_note ? ` — ${esc(b.sample_note)}` : ""}</div>
       </label>`).join("") || `<div class="card muted">No bids yet.</div>`}</div>

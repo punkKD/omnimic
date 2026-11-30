@@ -7,12 +7,20 @@ KO = 5
 
 
 class PipelineTests(OmnimicsTestCase):
+    # fixes the seeded box that was deliberately left in English, then runs the checks
+    def make_submittable(self):
+        t = self.call("get", f"/api/translations/{KO}", "mei")[1]
+        blocks = [{**b, "text": "좋아. 이번 한 번만."} if b["text"].startswith("Fine") else b for b in t["blocks"]]
+        self.assertOk(self.call("put", f"/api/translations/{KO}/blocks", "mei", json={"blocks": blocks}))
+        self.assertOk(self.call("post", f"/api/translations/{KO}/checks", "mei", json={"measurements": []}))
+
     def test_only_the_assignee_or_lead_can_work(self):
         self.assertError(self.call("put", f"/api/translations/{KO}/blocks", "demo", json={"blocks": []}),
                          403, "not your turn")
         self.assertTrue(self.call("get", f"/api/translations/{KO}", "mei")[1]["can_work"])
 
     def test_advance_moves_through_stages_and_submits(self):
+        self.make_submittable()
         self.assertEqual(self.assertOk(self.call("post", f"/api/translations/{KO}/advance", "mei", json={}))["stage"], "qc")
         done = self.assertOk(self.call("post", f"/api/translations/{KO}/advance", "mei", json={}))
         self.assertEqual(done["status"], "submitted")
@@ -48,6 +56,7 @@ class PipelineTests(OmnimicsTestCase):
         self.assertError(self.call("post", f"/api/translations/{KO}/advance", "mei", json={}), 400, "at least one text box")
 
     def test_reject_returns_to_proofread_with_note(self):
+        self.make_submittable()
         self.call("post", f"/api/translations/{KO}/advance", "mei", json={})
         self.call("post", f"/api/translations/{KO}/advance", "mei", json={})
         self.assertError(self.call("post", f"/api/translations/{KO}/review", "kai", json={"approve": True}),

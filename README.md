@@ -74,6 +74,10 @@ Recruitment/
   claim_manager.py           who holds each language, trials, probation, concerns
   bidding_manager.py         recruitment calls, samples, bids, awarding
   rating_manager.py          end-of-chapter ratings and the Bayesian score
+Quality/
+  check.py                   TranslationCheck interface + Finding (evidence, message)
+  *_check.py                 overflow, untranslated, glossary, art changed, tiny text, page without text
+  quality_manager.py         runs checks, stores flags + verdicts, track record, glossary, QC gate
 Moderation/
   activity_log.py            the logs table (every event name listed in one place)
   moderation_manager.py      account status, roles, removing series, claim health
@@ -84,7 +88,7 @@ Web/static/
   js/core/                   state, API calls + login, UI helpers, constants
   js/components/             pieces shared by screens (the Translations panel)
   js/pages/                  one file per screen
-tests/                       unittest suite (43 tests)
+tests/                       unittest suite
 Dockerfile, compose.yaml, .env.example
 ```
 
@@ -137,6 +141,8 @@ Creator opens a call (language, teams/individuals) → crews bid with a sample +
 - [x] Translation pipeline with stage assignment, teams, series credits
 - [x] Moderation (account status, site roles, removed series), activity logs
 - [x] Claims, recruitment calls, bids with samples, trial claims, end-of-chapter ratings (moderators only)
+- [x] Automatic checks with evidence, verdicts and per-check track records; series glossary
+- [x] Release progress: crew schedules, next episode's stage, expected date
 - [x] Project reorganised into per-area managers, with tests and Docker
 - [x] Settings: email/phone login, preferred reading language, private profile, password change, deactivate
 

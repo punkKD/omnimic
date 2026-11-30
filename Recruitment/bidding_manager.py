@@ -92,6 +92,10 @@ class BiddingManager:
                 "FROM translations t JOIN episodes e ON e.id = t.episode_id "
                 "JOIN series s ON s.id = e.series_id WHERE t.id = ?", (b["sample_translation_id"],)) \
                 if b["sample_translation_id"] else None
+            b["checks"] = db.query_one(
+                "SELECT COUNT(*) AS flagged, SUM(severity = 'error') AS errors, SUM(status = 'false_alarm') AS false_alarms "
+                "FROM check_flags WHERE translation_id = ? AND status != 'fixed'", (b["sample_translation_id"],)) \
+                if b["sample_translation_id"] else None
             b["track_record"] = db.query_scalar(
                 "SELECT COUNT(*) FROM translations WHERE status = 'approved' AND is_sample = 0 AND "
                 + ("team_id = ?" if b["team_id"] else "translator_id = ?"), (b["team_id"] or b["bidder_id"],))

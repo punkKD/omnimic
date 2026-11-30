@@ -6,7 +6,8 @@ A phone-friendly webtoon/comics reader built around community translation. Omnim
 Same pattern as the team's Smart Grocer project: one folder per area, each with a Manager class; `main.py` wires them together.
 - **Backend:** Flask + SQLite. Managers hold all the logic:
   `Accounts/account_manager.py`, `Teams/team_manager.py`, `Comics/series_manager.py`, `Comics/reader_manager.py`,
-  `Translation/pipeline_manager.py`, `Recruitment/{claim,bidding,rating}_manager.py`, `Moderation/moderation_manager.py`.
+  `Translation/pipeline_manager.py`, `Recruitment/{claim,bidding,rating}_manager.py`, `Quality/quality_manager.py`,
+  `Moderation/moderation_manager.py`.
   `API/*_routes.py` are thin Flask blueprints: parse the request, call one manager method, return JSON.
 - **Storage:** `Data/DataStorage.py` (abstract) and `Data/DBStorage.py` (SQLite). Managers only use `execute / execute_many / query_all / query_one / query_scalar / commit`.
 - **Database (OmnimicsDB):** `Data/schema.sql`. No migrations yet. `python main.py --seed` deletes and rebuilds `omnimics.db` with demo data (`Data/seed_data.py`).
@@ -32,6 +33,8 @@ Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner),
 - **Bidding:** the creator opens a `recruitment_call` (team / individuals / either). Bids attach a sample: a sample translation made for the call (`is_sample = 1`, never shown to readers or sent for review), or the bidder's own approved past work. The creator awards one team bid, or individual bids that together cover translate, typeset, proofread and qc (clean is optional, and no stage is covered twice). Moderators may award only if the creator has been inactive 30+ days.
 - **Trial:** a new claim needs 3 approved episodes to become `active`. The creator can put a claim on probation or release it. Only moderators can revoke it. Anyone can raise a concern (`claim_reports`).
 - **Ratings:** end-of-chapter 1–5 stars + tags. Hidden from the public; moderators see a Bayesian average (needs 20 votes). Votes from the crew are stored with `is_crew = 1` and excluded from the score.
+- **Automatic checks (evidence first):** each check in `Quality/` is a `TranslationCheck` subclass (like Smart Grocer's meal rules) returning `Finding`s with an `evidence` dict and a plain message. Flags persist in `check_flags`, keyed by a fingerprint so a dismissed false alarm doesn't come back. People mark each flag "confirmed" or "false_alarm" (a reason is required for false alarms). QC can't submit while the checks are stale (text edited since the last run) or any error-level flag is open or confirmed. A check with ≥30% false alarms over ≥10 verdicts is demoted to a warning. Overflow is measured in the browser (`components/check_panel.js`), at 720px page width; without measurements its flags are left alone.
+- **Release progress:** crews promise a pace (`claims.release_every_days`). Readers see the next episode's stage and the expected date, or "running late".
 - A fan work is a series with `parent_series_id`. It's only allowed if the original has `allow_fan_works = 1`.
 - Series status `removed` is set by moderators only, and hides the series from everyone except its creator and moderators.
 - Roles: `users.site_role` is reader/moderator/admin. Only admins can ban users or change roles.
@@ -40,7 +43,7 @@ Demo logins, all with password `omnimics`: `aria` (creator), `kai` (team owner),
 
 ## Conventions
 - Managers never import Flask's `request`. They take an `Actor` (or `None` for a guest) and plain values, and raise `OmnimicsError(message, status)` to refuse. The error handler returns `{"error": message}` and rolls back the request's uncommitted writes. Commit only when an action fully succeeds.
-- Dependencies go one way: `ClaimManager` → `PipelineManager` → `BiddingManager` / `RatingManager` → `ModerationManager`. Wire new managers in `main.build_services` and add them to `API/services.Services`.
+- Dependencies go one way: `ClaimManager` → `PipelineManager` → `BiddingManager` / `RatingManager` / `QualityManager` → `ModerationManager`. `QualityManager` plugs into the pipeline with `PipelineManager.add_submit_gate`. Wire new managers in `main.build_services` and add them to `API/services.Services`.
 - SQL always uses `?` parameters, never string formatting of values.
 - New behaviour needs a test in `tests/` (`OmnimicsTestCase` gives a fresh demo database and `self.call(method, path, user, json=...)`).
 - New screens: add `Web/static/js/pages/<name>.js` exporting `async function <name>(params, id)`, and register it in `js/main.js`. Call `refresh()` (from `core/ui.js`) to re-render after saving.

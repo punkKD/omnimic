@@ -9,8 +9,8 @@ import os
 from flask import Flask, jsonify
 
 from Accounts.account_manager import AccountManager
-from API import (account_routes, moderation_routes, reader_routes, recruitment_routes, series_routes,
-                 team_routes, translation_routes, web_routes)
+from API import (account_routes, moderation_routes, quality_routes, reader_routes, recruitment_routes,
+                 series_routes, team_routes, translation_routes, web_routes)
 from API.services import Services
 from Comics.reader_manager import ReaderManager
 from Comics.series_manager import SeriesManager
@@ -20,6 +20,7 @@ from Core.settings import Settings
 from Data.DBStorage import DBStorage
 from Moderation.activity_log import ActivityLog
 from Moderation.moderation_manager import ModerationManager
+from Quality.quality_manager import QualityManager
 from Recruitment.bidding_manager import BiddingManager
 from Recruitment.claim_manager import ClaimManager
 from Recruitment.rating_manager import RatingManager
@@ -27,7 +28,7 @@ from Teams.team_manager import TeamManager
 from Translation.pipeline_manager import PipelineManager
 
 BLUEPRINTS = [account_routes, team_routes, series_routes, reader_routes, translation_routes,
-              recruitment_routes, moderation_routes, web_routes]
+              recruitment_routes, quality_routes, moderation_routes, web_routes]
 
 
 # creates every manager once and wires them together
@@ -50,6 +51,7 @@ def build_services(settings: Settings) -> Services:
         bidding=BiddingManager(storage, log, claims, pipeline, teams),
         ratings=ratings,
         moderation=ModerationManager(storage, log, claims, ratings),
+        quality=QualityManager(storage, log, pipeline, settings.upload_dir),
     )
 
 

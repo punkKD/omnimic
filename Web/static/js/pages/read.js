@@ -3,6 +3,7 @@ import { state } from "../core/state.js";
 import { RATING_TAGS } from "../core/constants.js";
 import { esc, langName, $, toast, act, on, render, userLink } from "../core/ui.js";
 import { api, needLogin } from "../core/api.js";
+import { progressLine } from "../components/translations_panel.js";
 
 export async function read(params, id) {
   const e = await api(`/api/episodes/${id}${params.get("lang") ? `?lang=${encodeURIComponent(params.get("lang"))}` : ""}`);
@@ -36,6 +37,7 @@ export async function read(params, id) {
       <div class="chips">${Object.entries(RATING_TAGS).map(([k, v]) => `<button class="chip ${e.my_rating && (e.my_rating.tags || "").split(",").includes(k) ? "on" : ""}" data-tag="${k}">${v}</button>`).join("")}</div>
       <div><button class="btn small" id="rate">${e.my_rating ? "Update rating" : "Send rating"}</button></div>
     </div>` : ""}
+    <div id="nextCard"></div>
     <div id="helpCard"></div>
     <h2 style="margin-top:26px">Comments</h2>
     <form id="cform" class="row"><input name="body" placeholder="Say something nice…" style="flex:1"><button class="btn">Post</button></form>
@@ -65,6 +67,9 @@ export async function read(params, id) {
   // Crew shortcuts and open calls for this series
   if (e.accept_translations) {
     const tr = await api(`/api/series/${e.series_id}/translations`);
+    const here = tr.languages.find((l) => l.lang === e.lang);
+    const waiting = here && here.progress && !here.progress.up_to_date && here.progress.next_episode === e.number + 1 && e.next_id;
+    if (waiting) $("nextCard").innerHTML = `<div class="card"><h3>Episode ${e.number + 1} in ${esc(langName(e.lang))}</h3>${progressLine(here.progress)}<div class="muted small">You can read it in the original now, or come back when it's ready.</div></div>`;
     const mine = tr.languages.filter((l) => l.claim && l.claim.is_member);
     const calls = tr.languages.filter((l) => l.call);
     if (mine.length || calls.length) $("helpCard").innerHTML = `<div class="card stack">
